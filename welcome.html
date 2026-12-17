@@ -22,7 +22,7 @@
 </article></main>
 <script>
 const config=__CONFIG__,version='__VERSION__', byId=id=>document.getElementById(id);
-const promptText='$mitawa 请先只读分析当前项目，为下面的需求梳理业务流程、验收标准和待确认项。将工作台配置写到 '+config+' ，不要修改业务代码，未执行的用例保持未运行。我的需求是：';
+const promptText='$mitawa 请先只读分析当前项目，为下面的需求梳理业务流程、验收标准和待确认项。用 board.configure 将工作台配置保存到 '+config+' 目录下的 SQLite 数据库，不要修改业务代码，未执行的用例保持未运行。我的需求是：';
 byId('copy').onclick=async()=>{try{await navigator.clipboard.writeText(promptText);byId('copy').textContent='已复制';byId('hint').textContent='在 Codex 里粘贴，写上需求后发送。'}catch{let area=byId('prompt');area.hidden=false;area.value=promptText;area.select();byId('hint').textContent='请复制下方提示，在 Codex 里补充需求。'}};
 setInterval(async()=>{let el=byId('status');try{let r=await fetch('/version',{cache:'no-store'});let v=await r.text();if(!r.ok||v==='error')throw Error();if(v!==version)location.reload();el.className='';el.textContent='本地运行中'}catch{el.className='off';el.textContent='请检查本地服务'}},2500)
 </script></html>

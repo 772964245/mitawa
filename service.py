@@ -72,7 +72,7 @@ class Service:
             response = conn.getresponse()
             digest = response.read(65)
             return (response.status == 200 and bool(re.fullmatch(b"[a-f0-9]{64}", digest))
-                    and digest == (self.state / "version").read_bytes())
+                    and (self.state / "mitawa.sqlite3").is_file())
         except (OSError, http.client.HTTPException):
             return False
         finally:
@@ -92,7 +92,7 @@ class Service:
             # launchd may not read the user's Downloads or Documents directory.
             self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.state.mkdir(mode=0o700, exist_ok=True)
-            for name in ("board.py", "template.html", "welcome.html"):
+            for name in ("board.py", "storage.py", "canvas.js", "canvas.css", "template.html", "welcome.html"):
                 atomic(self.runtime / name, (SOURCE / name).read_bytes())
             atomic(self.session, plistlib.dumps(self.config()))
             launchctl("bootstrap", self.domain, str(self.session))

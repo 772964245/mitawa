@@ -26,5 +26,8 @@ class InstallTests(unittest.TestCase):
                 env={**os.environ, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp})
             html = Path(out.strip())
             self.assertTrue(html.is_file())
-            summary = json.loads(html.with_name("summary.json").read_text(encoding="utf-8"))
+            summary = json.loads(subprocess.check_output(
+                [sys.executable, "-I", "-B", str(target / "board.py"), str(html.parent), "summary"],
+                cwd=home, text=True))
+            self.assertFalse(list(html.parent.rglob("*.json")))
             self.assertEqual(summary["cases"]["read"]["status"], "fail")

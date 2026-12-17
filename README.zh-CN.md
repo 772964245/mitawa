@@ -25,7 +25,13 @@ python3 -B demo.py
 
 复制终端打印的完整 `index.html` 路径，在浏览器打开。你会看到「阅读清单」里的一次**预设失败**。文章收藏成功，重启后列表却为空。这说明示例正常运行。示例只写临时目录，不读取你的项目。
 
-点击「全局画布」定位离线阅读，再看「逻辑与证据」和「历史」。直接打开的 HTML 是静态快照。
+拖动空白处平移、滚轮缩放，拖动页面可以重新摆放。按 F 查看全图，用 ⌘ K 或 Ctrl K 搜索任意节点。使用本地服务时，松手后自动将节点位置、视野中心和缩放比例保存到 SQLite。产品画布、系统总览和每层逻辑图分别保存。恢复默认布局只影响当前层。离线 HTML 可预览导出时的布局，拖动不会写回。
+
+1. 点「离线阅读」下方的「展开逻辑」，沿离线分支查看「读取本地缓存」，再点「深入流程」。
+2. 点「按用户读取索引」对照步骤证据、整条用例的输入、预期和实际结果。按 Esc 关闭详情或返回上层。
+3. 打开「历史」对照旧规则与本次失败。点「待核」查看未运行的用例。示意页面、测试结果和日期均为示例。
+
+**状态范围**　页面通过只表示已关联用例全部通过。缺少步骤证据时，逻辑图保留未验证状态。修改验收条件、逻辑或命中监听文件后，旧结果留在历史中，当前状态提示待复测。画布只展示已有定义，不会自动从代码推断所有分支。配置见[画布数据说明](README.md#canvas-data)。
 
 ### 3. 安装到 Codex
 
@@ -51,7 +57,7 @@ python3 -B install.py
 
 ### 5. 自动更新和复测
 
-有了包含 `project.json` 的私有验收目录后，从本工具的解压目录执行下面的命令。把路径换成你的实际目录。
+通过 `board.configure` 建立包含 `mitawa.sqlite3` 的私有验收目录后，从本工具的解压目录执行下面的命令。把路径换成你的实际目录。
 
 ```sh
 python3 -B board.py "/path/to/private-board" serve
@@ -60,6 +66,22 @@ python3 -B board.py "/path/to/private-board" serve
 打开终端打印的本机地址。保持终端运行，按 Ctrl+C 停止。服务默认每 20 秒检查配置的本地 Git 仓库，发现关联文件变化时提示复测。它不会自动运行项目代码。你可以在 Codex 里说「只复测这次改动影响的场景，保留上一次结果」。
 
 默认不访问 GitHub。显式启用 `--online` 时需要已登录的 GitHub CLI。PR 关联表示代码来源，无法证明已上线。详细配置、接入测试和限制见 [英文技术说明](README.md#use-your-own-trusted-adapter)。
+
+## 数据存储与升级
+
+每个私有项目目录使用一个 `mitawa.sqlite3`。Python 自带 SQLite，无需启动 Docker。旧 JSON 工作区不会被读取、迁移或删除。请用新目录重新接入源项目。配置与报告可通过标准输入传递。浏览器只允许保存布局，不能修改业务规则或验收记录。
+
+Agent 更新流程时必须沿用页面和逻辑步骤的稳定 ID。已保存的位置优先，新节点避开已有节点。同一层在其他标签页发生修改时，过期页面会提示重新载入。
+
+```sh
+python3 -B board.py "/path/to/private-board" summary
+python3 -B board.py "/path/to/private-board" backup
+python3 -B board.py "/path/to/private-board" export
+```
+
+这三条命令分别输出简要结果、创建数据库备份、导出离线 HTML。日常服务直接读取 SQLite。摘要里的 `current_status` 是当前判断，`status` 保留上次运行结论。数据库版本、项目修订和被测代码版本分别记录。
+
+升级旧版 SQLite 时先备份再执行迁移，失败自动回滚。遇到更新的数据库版本或迁移校验不符会停止。恢复时先停止服务，在新目录将备份复制为 `mitawa.sqlite3`，用兼容版本运行 `summary` 核对后再启动。保留原库。
 
 ## macOS 后台运行和登录自启
 
@@ -79,7 +101,7 @@ python3 -B service.py enable
 | `python3 -B service.py enable` | 立即启动，以后登录时也自动启动 |
 | `python3 -B service.py disable` | 取消登录自启，当前运行的服务继续工作 |
 
-**第一次接入项目**时，空白页会显示「复制启动提示」。点击后到 Codex 粘贴并补充需求。也可以参考[配置示例](README.md#use-your-own-trusted-adapter)，把配置写入 `~/Library/Application Support/Mitawa/state/project.json`。该目录内的配置和报告请勿公开。服务每 20 秒检查一次，不会自动运行测试、查询 GitHub 或唤醒 Skill。
+**第一次接入项目**时，空白页会显示「复制启动提示」。点击后到 Codex 粘贴并补充需求。也可以参考[配置示例](README.md#use-your-own-trusted-adapter)，调用 `board.configure` 配置 `~/Library/Application Support/Mitawa/state` 目录中的 SQLite 工作台。该目录内的配置和报告请勿公开。服务每 20 秒检查一次，不会自动运行测试、查询 GitHub 或唤醒 Skill。
 
 **已有验收目录**可以继续用上面的前台命令指定路径和端口。后台服务使用固定目录和端口，同一个目录只运行一个查看器。首次启动会把运行文件复制到 `~/Library/Application Support/Mitawa/runtime/`，请保留对应的 Python 解释器。登录自启配置位于 `~/Library/LaunchAgents/local.mitawa.board.plist`。服务意外退出时由 macOS 重启。请仅在可信的个人电脑上使用。
 
@@ -88,7 +110,7 @@ python3 -B service.py enable
 ## 维护与隐私
 
 - 更新或卸载前，先确认安装目录里只有工具文件。把旧的 `mitawa` 文件夹移到 Skill 目录之外即可停用。更新时再运行新版本的安装脚本。
-- 把 `project.json`、运行记录、截图、PR 资料和生成的画布保存在仓库之外。它们可能含有私有代码信息，切勿将它们公开发布。
+- 把 SQLite 数据库、备份、运行记录、截图、PR 资料和生成的画布保存在仓库之外。它们可能含有私有代码信息，切勿将它们公开发布。
 - 仅使用你信任的适配器与验收资料。示例中的失败不会影响你的真实项目。
 
 在下载目录执行 `python3 -B -m unittest -v` 可以验证工作台和安装器。测试只使用临时目录。

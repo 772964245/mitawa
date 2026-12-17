@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
         board.record(self.root, self.report)
 
     def save(self):
-        board.write(self.root / "project.json", board.dump(self.config))
+        board.configure(self.root, self.config)
 
     def test_external_change(self):
         first = board.refresh(self.root)
