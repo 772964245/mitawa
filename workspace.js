@@ -212,7 +212,6 @@ async function edition(v){
   try{
     const part=v===draft?{page:n,cases:entries}:await (await fetch("preview?page="+encodeURIComponent(n.id)+"&edition="+v)).json();
     if(ctx!==viewing||ctx.version!==v||!$("editionBody"))return;
-    if(ctx.version!==v)return;
     const p=part.page,rows=Object.entries(part.cases);
     const old=Object.keys(entries);
     const summary=rows.filter(([k,c])=>entries[k]?.expect!==c.expect||entries[k]?.input!==c.input).length+
@@ -257,9 +256,9 @@ function workspaceAction(a,k,i){
     case "locate":locate(targets[i]);break;
     case "home":if(!wide.matches)drawer(false);navigate(-1,[],false);fit();break;
     case "platform":{
-      const idx=selected;
+      const idx=selected, detail=tab, key=focusCase;
       flushViewport();platform=k;navigate(-1,[],false);
-      if(idx>=0)inspect(idx,tab,focusCase);
+      if(idx>=0)inspect(idx,detail,key);
       break;
     }
     case "versions":versions(flow[i],Object.fromEntries(byPage(i)));break;

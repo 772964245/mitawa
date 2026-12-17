@@ -59,8 +59,8 @@ def screen(i):
                 + label(94, y+41, info, 9, 400, "#768097"))
 
     grey, blue = "#828b9d", "#395bea"
-    s = ('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="716" viewBox="0 0 240 358" '
-         'font-family="-apple-system, system-ui, sans-serif"><rect width="240" height="358" fill="white"/>'
+    s = ('<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 240 519.38" '
+         'font-family="-apple-system, system-ui, sans-serif"><rect width="240" height="520" fill="white"/>'
          + artwork() + label(17, 18, "9:41", 10, 650)
          + '<path stroke="#172233" stroke-width="2.5" d="M187 17v-3m4 3v-5m4 5v-7"/>'
          '<path fill="#172233" d="M199 12q6-5 12 0l-6 6z"/><rect x="213" y="11" width="12" height="6" rx="2"/>')
@@ -69,37 +69,40 @@ def screen(i):
         s += '<circle cx="214" cy="42" r="6" stroke="#24304a" stroke-width="1.7" fill="none"/><path stroke="#24304a" stroke-width="2" d="M219 47l5 5"/>'
         s += art("fuji", 12, 64, 216, 128)
         s += label(16, 210, "在山与湖之间", 16, 700) + label(16, 229, "山野手记    ·    6 分钟阅读", 10, 450, grey)
-        s += row(244, "coast", "去海边吹吹风", "旅行   ·   4 分钟")
+        s += row(257, "coast", "去海边吹吹风", "旅行   ·   4 分钟")
+        s += row(332, "wood", "深入森林的夏天", "自然   ·   8 分钟")
     elif i == 1:
         s += label(14, 48, "‹", 25) + label(201, 44, "•••", 13)
         s += art("fuji", 12, 56, 216, 117) + label(16, 200, "在山与湖之间", 19, 750)
         s += label(16, 221, "山野手记    /    6 分钟阅读", 10, 450, grey)
-        for j, t in enumerate(["清晨的湖面没有风，远山的轮廓", "在雾里慢慢清晰。我们沿着湖岸", "散步，等第一缕阳光落在水面。"]):
+        for j, t in enumerate(["清晨的湖面没有风，远山的轮廓", "在雾里慢慢清晰。我们沿着湖岸", "散步，等第一缕阳光落在水面。",
+                               "路旁的树影随着鸟声轻轻摇晃，", "石阶一直通向安静的湖湾。"]):
             s += label(16, 247+j*19, t, 12, 400, "#475469")
-        s += '<rect fill="#395bea" x="15" y="303" width="210" height="36" rx="9"/><path d="M77 315h9v12l-4.5-3-4.5 3z" stroke="white" stroke-width="1.4" fill="none"/>'
-        s += label(96, 325, "加入收藏", 12, 650, "white")
+        s += '<g transform="translate(0 145)"><rect fill="#395bea" x="15" y="303" width="210" height="36" rx="9"/><path d="M77 315h9v12l-4.5-3-4.5 3z" stroke="white" stroke-width="1.4" fill="none"/>'
+        s += label(96, 325, "加入收藏", 12, 650, "white") + "</g>"
     elif i == 2:
         s += label(16, 51, "我的收藏", 19, 750) + label(200, 49, "管理", 11, 500, blue)
         s += label(16, 82, "全部  3", 12, 650, blue) + label(81, 82, "已下载", 12, 500, grey)
         s += '<rect x="15" y="89" width="36" height="2" rx="1" fill="#395bea"/>'
         s += row(107, "fuji", "在山与湖之间", "已下载   ·   6 分钟")
-        s += row(175, "coast", "去海边吹吹风", "旅行   ·   4 分钟")
-        s += row(243, "wood", "深入森林的夏天", "自然   ·   8 分钟")
+        s += row(199, "coast", "去海边吹吹风", "旅行   ·   4 分钟")
+        s += row(291, "wood", "深入森林的夏天", "自然   ·   8 分钟")
     else:
         s += label(14, 49, "‹", 25) + label(120, 47, "离线阅读", 14, 650, anchor="middle")
-        s += '<circle cx="120" cy="145" r="48" fill="#eff3ff"/><path fill="#b8c8f9" d="M86 132l28-10 11 8 29 1-5 36-26 3-29-3z"/><path fill="#617fec" d="M89 136q19-7 31 4 12-10 31-4v33q-18-5-31 4-13-9-31-4z"/><path fill="none" stroke="#fff" stroke-width="2" d="M120 140v32M96 145l16 2m-16 5 16 2m16-6 15-3m-15 10 15-3"/><circle cx="152" cy="119" r="13" fill="#fff" stroke="#dee6fb"/><path stroke="#ec6254" stroke-width="2" d="M144 111l16 16M144 117q8-7 16 0M147 121q5-4 10 0M151 125h2" fill="none"/>'
+        s += '<g transform="translate(0 75)"><circle cx="120" cy="145" r="48" fill="#eff3ff"/><path fill="#b8c8f9" d="M86 132l28-10 11 8 29 1-5 36-26 3-29-3z"/><path fill="#617fec" d="M89 136q19-7 31 4 12-10 31-4v33q-18-5-31 4-13-9-31-4z"/><path fill="none" stroke="#fff" stroke-width="2" d="M120 140v32M96 145l16 2m-16 5 16 2m16-6 15-3m-15 10 15-3"/><circle cx="152" cy="119" r="13" fill="#fff" stroke="#dee6fb"/><path stroke="#ec6254" stroke-width="2" d="M144 111l16 16M144 117q8-7 16 0M147 121q5-4 10 0M151 125h2" fill="none"/>'
         s += label(120, 219, "暂无离线文章", 16, 700, anchor="middle")
         s += label(120, 241, "连接网络后重新加载", 11, 400, grey, "middle")
         s += '<rect fill="#eff3ff" x="72" y="263" width="96" height="34" rx="17"/>'
-        s += label(120, 284, "重新加载", 12, 650, blue, "middle")
+        s += label(120, 284, "重新加载", 12, 650, blue, "middle") + "</g>"
     if i in (0, 2):
-        s += '<path stroke="#edf0f6" d="M0 310h240"/>'
+        s += '<g transform="translate(0 155)"><path stroke="#edf0f6" d="M0 310h240"/>'
         for j, t in enumerate(["发现", "收藏", "我的"]):
             c = blue if j == i//2 else grey
             s += f'<g stroke="{c}" fill="none" stroke-width="1.7" transform="translate({40+80*j} 325)">'
             s += ['<circle r="6"/><path d="M-2 2l1-3 3-1-1 3z"/>', '<path d="M-5-6H5V6L0 3-5 6Z"/>',
                   '<circle cy="-3" r="3"/><path d="M-6 6q6-9 12 0"/>'][j] + '</g>'
             s += label(40+80*j, 345, t, 9, 550, c, "middle")
+        s += "</g>"
     return "data:image/svg+xml;base64," + b64encode((s + "</svg>").encode()).decode()
 
 

@@ -86,7 +86,10 @@
     const web = el(".preview");
     const imageSrc = web.src;
     check(web.width > web.height, "default wide preview");
+    goCase("repeat");
     button("platform", "h5");
+    check(focusCase === "repeat" && selected === 1, "selected case follows the platform");
+    button("close");
     check(el(".preview").src !== imageSrc && el(".preview").height > el(".preview").width, "H5 companion");
     button("platform", "web");
     check(el(".preview").src === imageSrc, "restore Web");

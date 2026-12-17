@@ -10,6 +10,15 @@ import install
 
 
 class InstallTests(unittest.TestCase):
+    def test_mobile_preview_dimensions(self):
+        import base64
+        import xml.etree.ElementTree as ET
+        import demo
+        for index in range(4):
+            src = demo.screen(index)
+            root = ET.fromstring(base64.b64decode(src.split(",",1)[1]))
+            self.assertEqual((root.get("width"),root.get("height")), ("390","844"))
+
     def test_isolated_install_and_demo(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
