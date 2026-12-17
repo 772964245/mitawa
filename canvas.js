@@ -347,8 +347,11 @@ function center(x,y,z){
 }
 function fit(){
   const b=bounds(),w=stage.clientWidth,h=stage.clientHeight,phone=innerWidth<=800;
-  const z=clamp(Math.min((w-(phone?30:90))/b.w,(h-(phone?200:185))/b.h),.025,page<0?1.18:1.28);
-  center(b.x+b.w/2,b.y+b.h/2-(phone?16:-4)/z,z);
+  const top=phone?116:88;
+  const mini=$("mini");
+  const bottom=phone?84:mini.offsetHeight?h-mini.offsetTop+10:97;
+  const z=clamp(Math.min((w-(phone?30:90))/b.w,(h-top-bottom)/b.h),.025,page<0?1.18:1.28);
+  center(b.x+b.w/2,b.y+b.h/2+(bottom-top)/(2*z),z);
 }
 function initialView(){
   if(stage.clientWidth>=760){fit();return}

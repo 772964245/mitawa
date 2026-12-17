@@ -106,8 +106,15 @@ class Service:
         raise RuntimeError(f"Board not ready. Check {self.log}")
 
     def stop(self):
-        if self.loaded():
-            launchctl("bootout", self.job)
+        if not self.loaded():
+            return
+        launchctl("bootout", self.job)
+        # bootout may return before launchd removes the job.
+        deadline = time.monotonic() + 10
+        while self.loaded():
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{self.job} is still loaded after stop")
+            time.sleep(0.1)
 
     def manage(self, action):
         if action == "stop":

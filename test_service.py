@@ -65,13 +65,28 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.app.enabled())
         self.assertEqual(note.read_text(), "keep")
 
+    def test_stop_waits_for_asynchronous_removal(self):
+        self.manage("enable")
+        with patch.object(self.app, "loaded", side_effect=[True, True, True, False, False]), \
+                patch.object(self.app, "ready", return_value=False):
+            self.assertEqual(self.manage("stop"), "stopped")
+        self.assertTrue(self.app.enabled())
+
+    def test_stop_reports_timeout_if_job_remains_loaded(self):
+        self.manage("enable")
+        with patch.object(self.app, "loaded", return_value=True), \
+                patch("service.time.monotonic", side_effect=[0, 60]):
+            with self.assertRaisesRegex(RuntimeError, "still loaded"):
+                self.manage("stop")
+        self.assertTrue(self.app.enabled())
+
     def test_port_collision_and_failed_start(self):
         with patch("service.socket.socket") as sock:
             sock.return_value.__enter__.return_value.bind.side_effect = OSError("busy")
             with self.assertRaisesRegex(RuntimeError, "Cannot bind"):
                 self.manage("enable")
         self.assertFalse(self.running)
-        with patch("service.time.monotonic", side_effect=[0, 31]):
+        with patch("service.time.monotonic", side_effect=[0, 31, 31]):
             with self.assertRaisesRegex(RuntimeError, "not ready"):
                 self.manage("enable")
         self.assertFalse(self.running)
