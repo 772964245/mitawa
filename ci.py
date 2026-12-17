@@ -1,4 +1,4 @@
-"""Run the same offline checks locally and on the two hosted CI platforms."""
+"""Run the same offline checks locally and on GitHub Actions."""
 import os
 from pathlib import Path
 import re

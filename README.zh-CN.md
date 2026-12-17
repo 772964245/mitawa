@@ -99,4 +99,4 @@ python3 -B service.py enable
 
 如果是可信的普通克隆，且没有自定义 Git 钩子，先确认 `.git/hooks/pre-push` 不存在，再运行 `install -m 755 hooks/pre-push .git/hooks/pre-push`。有现成钩子时请通过原有管理工具集成，避免覆盖。推送前会在临时目录检查每个待推送的分支或标签所指向的版本，并检查空白字符错误。请只对可信代码执行。本地钩子可以绕过，重新克隆后需要重新安装。
 
-仓库公开期间，目标为 main 的 PR 和推送到 main 的变更还会在 GitHub 标准 Ubuntu 和 macOS 运行器上检查。工作流使用只读权限，不上传验收数据或缓存。
+仓库公开期间，目标为 main 的 PR 和推送到 main 的变更还会在 GitHub 标准 Ubuntu 24.04 运行器上检查。工作流使用只读权限，不上传验收数据或缓存。

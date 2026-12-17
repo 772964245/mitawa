@@ -214,5 +214,5 @@ temporary folder, including whitespace checks. Run only on trusted code.
 Local hooks can be bypassed and do not follow a clone.
 
 Pull requests targeting main and pushes to main also run the checks on
-GitHub's standard Ubuntu and macOS runners while the repository is public.
+GitHub's standard Ubuntu 24.04 runner while the repository is public.
 The workflow uses a read-only token and does not upload board data or caches.
