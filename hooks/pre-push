@@ -1,0 +1,18 @@
+#!/bin/sh
+# Check each outgoing tip, independent of the working tree and index.
+set -eu
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+while read -r local_ref sha remote_ref old; do
+    case "$sha" in *[!0]*) ;; *) continue ;; esac
+    echo "Checking $remote_ref ($sha)"
+    git diff --check "$(git hash-object -t tree --stdin </dev/null)" "$sha"
+    git archive --format=tar "$sha" > "$tmp/tree.tar"
+    snapshot=$(mktemp -d "$tmp/tree.XXXXXXXX")
+    tar -xf "$tmp/tree.tar" -C "$snapshot"
+    (
+        unset $(git rev-parse --local-env-vars)
+        cd "$snapshot"
+        python3 -B ci.py </dev/null
+    )
+done

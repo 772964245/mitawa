@@ -1,6 +1,6 @@
 # Mitawa
 
-[Quick Start](#quick-start) · [中文快速开始](README.zh-CN.md#快速开始) · [Download ZIP](https://github.com/772964245/mitawa/archive/refs/heads/main.zip)
+[Quick Start](#quick-start) · [macOS background service](#run-in-the-background-on-macos) · [中文快速开始](README.zh-CN.md#快速开始) · [Download ZIP](https://github.com/772964245/mitawa/archive/refs/heads/main.zip)
 
 A local acceptance board for software changes. Discuss requirements in Codex,
 then inspect the workflow, test evidence, related pull requests and revision
@@ -76,6 +76,53 @@ project tests on its own.
 Run `python3 -B -m unittest -v` in the downloaded source folder to check
 the board and installer. Tests use disposable directories.
 
+## Run in the background on macOS
+
+Use this option to keep one board available after closing Codex or Terminal.
+In the downloaded folder, run the following command as the signed-in user
+without `sudo`. Use a permanent Python 3.9+ installation outside Downloads
+and Documents. If you already installed the updated Skill, you can also run
+these commands from `~/.agents/skills/mitawa`.
+
+```sh
+python3 -B service.py enable
+```
+
+Open [the local board](http://127.0.0.1:43127/). Look for
+`running | login: on` in the terminal. The agent starts when you sign in,
+even after a restart. It does not open a browser window at login.
+
+| Command | Effect |
+| --- | --- |
+| `python3 -B service.py start` | Start now. Leave the login setting unchanged. |
+| `python3 -B service.py status` | Check the current process, local response and login setting. |
+| `python3 -B service.py stop` | Stop now. Keep the login setting and all evidence. |
+| `python3 -B service.py enable` | Start now and automatically at future logins. |
+| `python3 -B service.py disable` | Remove login startup. Leave the current session running. |
+
+**First project.** The empty board is ready for setup. Click **复制启动提示**
+to copy a Codex prompt and add your requirement. Or create
+`~/Library/Application Support/Mitawa/state/project.json` using the
+[configuration example](#use-your-own-trusted-adapter). Keep the file and
+any reports private. The viewer checks every 20 seconds. It never runs tests
+or queries GitHub. Ordinary Codex conversations stay independent.
+
+**Existing boards.** This service uses one fixed state folder and port.
+For other folders or ports use [foreground mode](#5-watch-for-changes).
+Avoid two viewers writing to the same folder. The service copies its viewer
+files to `~/Library/Application Support/Mitawa/runtime/`. Keep the Python
+interpreter available. A login item is stored at
+`~/Library/LaunchAgents/local.mitawa.board.plist`. macOS restarts an
+unexpectedly exited viewer. Only use it on a trusted single-user Mac.
+
+**Troubleshooting.** If the port is busy, stop the other viewer first.
+If the board is unavailable, check
+`~/Library/Application Support/Mitawa/state/service.log`, the Python path,
+and whether macOS allows the login item to run in the background. For an
+update, run `stop`, then `enable` from the new folder (or `start` for
+session-only use). Before uninstalling, run `disable` and `stop`. Back up
+the state folder before removing any files.
+
 ## Use your own trusted adapter
 
 Keep a private project folder outside this source tree. Put the configuration
@@ -150,3 +197,22 @@ single-user machine. It serves only a dashboard, version and board.json.
 Reports, browser captures, commit metadata and filenames can contain private
 information. Do not publish them. No cloud sync, production credentials,
 automatic releases or user data are required.
+
+## Contributor checks
+
+Run `python3 -B ci.py` from the source folder with Python 3.9+, Git and
+Node.js 20+. This compiles Python in memory, runs the test suite, generates
+the setup and demo pages, and checks their JavaScript syntax. Node is only
+needed for contributor checks. The tests simulate launchd without changing
+your login settings.
+
+For a trusted clone with no custom Git hooks, install the optional local
+gate with `install -m 755 hooks/pre-push .git/hooks/pre-push`. Check first
+that no pre-push hook exists. If you use an existing hook, integrate the
+script with your hook manager instead. Each pushed tip is checked in a
+temporary folder, including whitespace checks. Run only on trusted code.
+Local hooks can be bypassed and do not follow a clone.
+
+Pull requests targeting main and pushes to main also run the checks on
+GitHub's standard Ubuntu 24.04 runner while the repository is public.
+The workflow uses a read-only token and does not upload board data or caches.
