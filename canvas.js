@@ -33,10 +33,21 @@ const badge = s => `<span class="status ${esc(s)}">${esc(names[s]||"未验证")}
 const image = x => /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(x||"") ? x : "";
 const date = x => String(x||"").replace("T"," ").slice(0,19);
 const clamp = (x,l,h) => Math.min(h,Math.max(l,x));
+const archived=[],indices=new Map();
+data.flow=data.flow.filter((n,i)=>{
+  if(!n.reviewState?.trashed){indices.set(i,indices.size);return true}
+  archived.push({n,entries:Object.fromEntries(Object.entries(data.cases).filter(([,c])=>c.node===i))});
+  return false;
+});
+for(const [k,c] of Object.entries(data.cases)){
+  if(indices.has(c.node))c.node=indices.get(c.node);
+  else delete data.cases[k];
+}
+data.events=(data.events||[]).filter(e=>indices.has(e.node)).map(e=>({...e,node:indices.get(e.node)}));
 const flow = data.flow, cases = Object.entries(data.cases), stage = $("stage"), modal = $("modal");
 const byPage = i => cases.filter(([,c])=>c.node===i);
-const problems = cases.filter(([,c])=>["fail","blocked"].includes(c.status));
-const pending = cases.filter(([,c])=>!["pass","fail","blocked"].includes(c.status));
+const problems = cases.filter(([,c])=>c.lane==="verify"&&["fail","blocked"].includes(c.status));
+const pending = cases.filter(([,c])=>c.lane==="verify"&&!["pass","fail","blocked"].includes(c.status));
 const changed = Object.values(data.scans).reduce((n,r)=>n+r.files.length,0);
 const divider = '<span class="divider"></span>';
 const flat = nodes => (nodes||[]).flatMap(n=>[n,...flat(n.children)]);
@@ -44,7 +55,7 @@ const titles = ["用例","逻辑","历史","关联 PR"];
 // Persistent keys use page and step IDs, never the transient order in the graph.
 const live=location.protocol==="http:" && location.hostname==="127.0.0.1";
 const stateKey="mitawa.nav:"+initialLayout.workspace;
-const scope=()=>page<0?[system?"system":"product","",""]:["logic",flow[page].id,path.at(-1)||""];
+const scope=()=>page<0?[system?"system":platform,"",""]:["logic",flow[page].id,path.at(-1)||""];
 const graphKey=()=>JSON.stringify(scope());
 const positionKey=(id,key=graphKey())=>JSON.stringify([key,id]);
 const savedViews=new Map(), generations=new Map(), layout=new Map();
@@ -67,7 +78,7 @@ function notice(text,action=""){
 }
 function camera(){
   const {x,y,z}=beforePanel||view;
-  return [(innerWidth/2-x)/z,(stage.clientHeight/2-y)/z,z];
+  return [(canvasWidth()/2-x)/z,(stage.clientHeight/2-y)/z,z];
 }
 async function sendLayout(){
   if(sending||!queue.length||conflict)return;
@@ -78,7 +89,7 @@ async function sendLayout(){
       const item=queue[0], key=JSON.stringify(item.scope);
       const generation=generations.get(key)||0;
       const body=JSON.stringify({...item,workspace:initialLayout.workspace,generation});
-      const res=await fetch("/layout",{method:"POST",body,headers:{"Content-Type":"application/json"},
+      const res=await fetch("layout",{method:"POST",body,headers:{"Content-Type":"application/json"},
         keepalive:new Blob([body]).size<60000});
       if(res.status===409){
         conflict=true;
@@ -115,7 +126,7 @@ function persist(reset=false){
 }
 function movedViewport(){
   // Translate the center of the reduced inspector viewport to a full-width canvas.
-  if(beforePanel)beforePanel={x:view.x+(innerWidth-stage.clientWidth)/2,y:view.y,z:view.z};
+  if(beforePanel)beforePanel={x:view.x+(canvasWidth()-stage.clientWidth)/2,y:view.y,z:view.z};
 }
 function deferViewport(){
   clearTimeout(saveTimer);
@@ -126,7 +137,9 @@ function flushViewport(){
 }
 function restoreCamera(){
   const saved=savedViews.get(graphKey());
+  const legacy=page<0&&!system&&platform==="web"&&!generations.has(graphKey())&&savedViews.get(JSON.stringify(["product","",""]));
   if(saved)center(...saved);
+  else if(legacy)center(legacy[0]*1.5,legacy[1],legacy[2]);
   else initialView();
 }
 function routeFor(target){
@@ -189,12 +202,19 @@ function startCanvas(){
     nav=JSON.parse(sessionStorage.getItem(stateKey));
     sessionStorage.removeItem(stateKey);
   }catch{}
+  nav=nav||userView;
   navigate(...routeFor(nav?.scope||initialLayout.active));
+  started=true;
   const idx=cards.findIndex(c=>c.n.id===nav?.selected);
-  if(idx>=0)inspect(idx,nav.tab,nav.focusCase);
+  if(idx>=0){
+    started=false;
+    inspect(idx,nav.tab,nav.focusCase);
+    started=true;
+  }
 }
 function status(rows,step){
   const values=rows.map(([,c])=>{
+    if(c.lane==="todo")return "unverified";
     if(!step||c.status==="stale"||!c.history.length)return c.status;
     const obs=c.history[0].observations?.[step.id];
     if(!obs)return "unverified";
@@ -218,16 +238,22 @@ function related(i,n){
 function build(){
   const nodes=graph(), product=page<0&&!system;
   const cols=nodes.length<=5?4:Math.max(4,Math.ceil(Math.sqrt(nodes.length*1.6)));
-  const hasImages=product&&nodes.some(n=>image(n.image));
+  const hasImages=product&&nodes.some(n=>previewOf(n));
+  const web=product&&platform==="web";
+  const cardWidth=web?400:product?240:244;
   const rows=new Map();
   cards=nodes.map((n,i)=>{
     const col=Number.isFinite(n.x)?n.x:i%cols, row=Number.isFinite(n.y)?n.y:Math.floor(i/cols);
-    const tall=product&&!!image(n.image);
-    const h=tall?442:product&&hasImages?126:162;
+    const tall=product&&!!previewOf(n);
+    const h=tall?(web?334:603):product&&hasImages?126:162;
     rows.set(row,Math.max(h,rows.get(row)||0));
     const matches=related(i,n);
-    const saved=layout.get(positionKey(n.id));
-    return {i,n,col,row,tall,matches,w:product?240:244,h,saved,
+    let saved=layout.get(positionKey(n.id));
+    if(!saved&&web&&!generations.has(graphKey())){
+      const old=layout.get(positionKey(n.id,JSON.stringify(["product","",""])));
+      if(old)saved={x:old.x*1.5,y:old.y};
+    }
+    return {i,n,col,row,tall,matches,w:cardWidth,h,saved,
             status:page<0?n.status:status(matches,n)};
   });
   const levels=new Map();
@@ -237,7 +263,7 @@ function build(){
   }
   const placed=[];
   for(const c of [...cards].sort((a,b)=>Number(!!b.saved)-Number(!!a.saved))){
-    c.x=c.saved?.x??c.col*(product?330:350);
+    c.x=c.saved?.x??c.col*(cardWidth+94);
     c.y=c.saved?.y??levels.get(c.row);
     if(!c.saved){
       // A new node must yield to every saved position, including later siblings.
@@ -252,15 +278,20 @@ function build(){
   }
 }
 function canOpen(c){return !!(page<0?c.n.logic:c.n.children)?.length}
+function productMissing(n){
+  if(page>=0||system||!n.previews&&!n.image)return "";
+  return platform==="h5"?"暂无 H5 预览 · ":"暂无 Web 预览 · ";
+}
 function drawCards(){
   $("nodes").innerHTML=cards.map(c=>{
     const {i,n,x,y,w,h,tall,matches}=c;
     const type=n.kind==="decision"?"decision":page<0&&system?"layers":page<0?"branch":"logic";
     const title=`<b title="${esc(n.name)}">${tall?`<span class="index">${String(i+1).padStart(2,"0")}</span>`:""}${esc(n.name)}</b>`;
-    const head=tall?`<div class="caption">${title}${badge(c.status)}</div>`:"";
-    const body=tall?`<img draggable="false" class="preview" alt="${esc(n.name)}" src="${image(n.image)}">`:
-      `<div class="info"><div class="spread"><div class="row"><span class="type">${icon(type)}</span>${title}</div>${badge(c.status)}</div>
-        <p>${esc(n.desc||matches[0]?.[1].expect||"尚未记录业务规则")}</p></div>`;
+    const label=page<0&&n.reviewState&&n.reviewState.pending.length?'<span class="status warn">待评审</span>':badge(c.status);
+    const head=tall?`<div class="caption">${title}${label}</div>`:"";
+    const body=tall?`<img draggable="false" class="preview" alt="${esc(n.name)}" src="${previewOf(n)}" style="height:${c.h-84}px"><small class="previewTag">${esc(previewLabel(n))}</small>`:
+      `<div class="info"><div class="spread"><div class="row"><span class="type">${icon(type)}</span>${title}</div>${label}</div>
+        <p>${productMissing(n)}${esc(n.desc||matches[0]?.[1].expect||"尚未记录业务规则")}</p></div>`;
     const count=btn("inspect",i,icon("tests")+matches.length+" 条用例",n.name+" · 用例");
     const more=canOpen(c)?btn("enter",i,icon("logic")+(page<0?"展开逻辑":"深入流程"),n.name+" · 展开逻辑"):
       btn("inspect",i,"查看详情"+icon("right"),n.name+" · 详情");
@@ -268,6 +299,7 @@ function drawCards(){
        ${head}<div class="card">${body}<div class="foot">${count}${more}</div></div></article>`;
   }).join("");
   drawLines();
+  drawTree(true);
 }
 function drawLines(){
   const map=new Map(cards.map(c=>[c.n.id,c]));
@@ -293,7 +325,7 @@ function chrome(){
   $("source").textContent=data.demo?"演示项目":location.protocol==="http:"?"本地同步":"离线快照";
   $("source").title=data.note||"";
   $("modes").innerHTML=[["phone","产品画布"],["logic","系统逻辑"]].map(([ic,t],i)=>
-    btn("mode",i,icon(ic)+t,"",Number(system)===i?"active":"")).join("");
+    btn("mode",i,(i?icon(ic):desktopIcon)+t,"",Number(system)===i?"active":"")).join("");
   $("actions").innerHTML=btn("search","",icon("search")+'<kbd>⌘ K</kbd>',"搜索页面、逻辑和用例")+
     btn("changes","",icon("history")+`<span class="long">变更记录${changed?" · "+changed:""}</span>`,"变更记录")+
     btn("help","",icon("help"),"操作指南");
@@ -305,8 +337,10 @@ function chrome(){
     }
   }
   if(innerWidth<760&&page<0)crumb+=btn("fit","",icon("fit")+"看全图");
+  if(page<0&&!system)crumb+=divider+btn("platform","web",desktopIcon+"Web","",platform==="web"?"active":"")+
+    btn("platform","h5",icon("phone")+"H5","",platform==="h5"?"active":"");
   $("context").innerHTML=crumb;
-  $("context").scrollLeft=$("context").scrollWidth;
+  $("context").scrollLeft=page<0?0:$("context").scrollWidth;
   $("filters").innerHTML=btn("group","all",icon("tests")+"用例 "+cases.length)+divider+
     btn("group","bad",`<i class="dot" style="color:#e35460"></i>异常 ${problems.length}`)+
     btn("group","pending",`<i class="dot" style="color:#d39a34"></i>待核 ${pending.length}`);
@@ -319,6 +353,7 @@ function chrome(){
   $("hint").textContent=data.demo?"示例数据  ·  拖动画布，滚轮缩放":"拖动平移  ·  滚轮缩放  ·  双击展开";
 }
 function bounds(){
+  if(!cards.length)return {x:0,y:0,w:1,h:1};
   const x=Math.min(...cards.map(c=>c.x)),y=Math.min(...cards.map(c=>c.y));
   return {x,y,w:Math.max(...cards.map(c=>c.x+c.w))-x,h:Math.max(...cards.map(c=>c.y+c.h))-y};
 }
@@ -347,14 +382,14 @@ function center(x,y,z){
 }
 function fit(){
   const b=bounds(),w=stage.clientWidth,h=stage.clientHeight,phone=innerWidth<=800;
-  const top=phone?116:88;
+  const top=phone||w<636?116:88;
   const mini=$("mini");
   const bottom=phone?84:mini.offsetHeight?h-mini.offsetTop+10:97;
   const z=clamp(Math.min((w-(phone?30:90))/b.w,(h-top-bottom)/b.h),.025,page<0?1.18:1.28);
   center(b.x+b.w/2,b.y+b.h/2+(bottom-top)/(2*z),z);
 }
 function initialView(){
-  if(stage.clientWidth>=760){fit();return}
+  if(!cards.length||stage.clientWidth>=760){fit();return}
   const c=cards[0];
   const z=Math.min(1.16,(stage.clientWidth-88)/c.w,(stage.clientHeight-202)/c.h);
   if(z<.2){fit();return}
@@ -380,7 +415,7 @@ function navigate(i,route,mode){
   unload();
   page=i;path=route;system=mode;
   build();chrome();drawCards();
-  restoreCamera();
+  restoreCamera();remember();
 }
 function enter(i){
   const c=cards[i];
@@ -399,7 +434,7 @@ function closePanel(){
   selected=-1;focusCase="";
   $("panel").hidden=true;
   document.body.classList.remove("inspect");
-  drawCards();paint();
+  drawCards();paint();remember();
 }
 function inspect(i,t=0,k=""){
   const c=cards[i];
@@ -409,7 +444,7 @@ function inspect(i,t=0,k=""){
   selected=i;tab=t;focusCase=k;
   $("panel").hidden=false;
   document.body.classList.add("inspect");
-  drawCards();panel();
+  drawCards();panel();remember();
   const {x,y,z}=view;
   if(c.x*z+x<10||c.y*z+y<74||(c.x+c.w)*z+x>stage.clientWidth-10||
       (c.y+c.h)*z+y>stage.clientHeight-85||z<.6)
@@ -438,18 +473,22 @@ function testList(c){
     ["fail","blocked","stale","partial","unverified","pass"].indexOf(b[1].status));
   if(!rows.length)return '<p class="caution">这个节点还没有关联用例，行为未验证。</p>';
   const main=focusCase||rows[0][0];
-  return rows.map(([k,a])=>{
+  return Object.entries(lanes).map(([lane,title])=>{
+    const items=rows.filter(([,c])=>c.lane===lane);
+    if(!items.length)return "";
+    return '<h3 class="section">'+title+' · '+items.length+'</h3>'+items.map(([k,a])=>{
     const r=a.history[0];
     const warnings=[...a.alerts,...a.hits];
     return `<details ${k===main?"open":""} data-case="${esc(k)}"><summary class="spread">
-      <span>${esc(a.name)}</span><span class="row">${badge(a.status)}${icon("right")}</span></summary>
-      <div class="content">${a.layer?`<div class="meta">验证范围 · ${esc(a.layer)}</div>`:""}
+      <span>${esc(a.name)}</span><span class="row">${laneBadge(a)}${icon("right")}</span></summary>
+      <div class="content">${a.layer?`<div class="meta">${esc(a.platform)} 验证范围 · ${esc(a.layer)}</div>`:""}
       ${warnings.length?`<div class="caution">需复测 · ${esc(warnings.join("、"))}</div>`:""}
       ${page>=0&&r?field("本步骤 · "+(a.status==="stale"?"旧记录":"检查结果"),r.observations?.[c.n.id]?.[1]||"无单独的步骤证据，以下为整条用例结果。"):""}
       ${r&&a.expect!==r.criteria?field("现在的预期",a.expect):""}
       ${r?report(a,r):field("输入与操作",a.input)+field("预期结果",a.expect)+field("实际结果","尚未运行")}
       ${a.steps.length?field("涉及步骤",flat(flow[a.node].logic).filter(n=>a.steps.includes(n.id)).map(n=>n.name).join("、")):""}
       </div></details>`;
+  }).join("");
   }).join("");
 }
 function logic(c){
@@ -471,7 +510,7 @@ function historyHtml(c){
        <small>${dateSafe(r.at)} · 用例记录 · R${esc(r.revision)}</small></summary><div class="content">${report(a,r)}
        ${Object.entries(r.versions).map(([repo,sha])=>field(repo,sha)).join("")}</div></details>`]);
   }
-  return events.sort((a,b)=>Date.parse(b[0])-Date.parse(a[0])).map(e=>e[1]).join("")||'<p class="note">暂无历史记录。</p>';
+  return activity(flow[i])+events.sort((a,b)=>Date.parse(b[0])-Date.parse(a[0])).map(e=>e[1]).join("")||'<p class="note">暂无历史记录。</p>';
 }
 function linksHtml(c){
   const seen=new Set(), links=[];
@@ -499,11 +538,11 @@ function panel(){
     <p class="note">${esc(c.n.desc||parent.name)}</p>
     <nav>${titles.map((t,i)=>btn("tab",i,t+(i===0?" "+c.matches.length:""),"",tab===i?"active":"")).join("")}</nav></div>
     <div class="panelbody">
-      ${data.note?`<div class="meta">${esc(data.note)}</div>`:""}
+      ${tab===0?reviewBar(parent)+documentText(c.n):""}
       ${parent.hits.length?`<div class="caution">关联文件变动 · ${esc(parent.hits.join("、"))}</div>`:""}
       ${[testList,logic,historyHtml,linksHtml][tab](c)}
       ${tab===0&&canOpen(c)?btn("enter",c.i,icon("logic")+"展开逻辑流程","","wide active"):""}
-      ${tab===0&&image(c.n.image)?btn("photo","",`${icon("expand")} 放大${esc(c.n.imageLabel||"页面")}<img hidden src="${image(c.n.image)}" alt="${esc(c.n.name)}">`,"","wide"):""}
+      ${tab===0&&previewOf(c.n)?btn("photo","",`${icon("expand")} 放大${esc(previewLabel(c.n))}<img hidden src="${previewOf(c.n)}" alt="${esc(c.n.name)}">`,"","wide"):""}
     </div>`;
   const target=[...$("panel").querySelectorAll("[data-case]")].find(d=>d.dataset.case===focusCase);
   if(target)target.scrollIntoView({block:"nearest"});
@@ -538,32 +577,15 @@ function help(){
       .map(([n,t])=>field(n,t)).join("")}`);
 }
 function search(group="all"){
-  const all=group==="all", targets=[];
+  const all=group==="all", targets=all?allSearch():[];
   function add(name,detail,s,action){targets.push({name,detail,s,action})}
-  function visit(i,nodes,route){
-    for(const n of nodes||[]){
-      const c=relatedForSearch(i,n);
-      add(n.name,flow[i].name+" / "+(n.desc||"逻辑步骤"),status(c,n),()=>{
-        navigate(i,route,true);inspect(cards.findIndex(t=>t.n.id===n.id),0);
-      });
-      visit(i,n.children,[...route,n.id]);
-    }
-  }
-  function relatedForSearch(i,n){
-    const ids=flat([n]).map(s=>s.id);
-    return byPage(i).filter(([,c])=>c.steps.some(k=>ids.includes(k)));
-  }
-  if(all)flow.forEach((n,i)=>{
-    add(n.name,"产品页面",n.status,()=>{navigate(-1,[],false);inspect(i)});
-    visit(i,n.logic,[]);
-  });
   const list=group==="bad"?problems:group==="pending"?pending:cases;
-  for(const [k,c] of list)add(c.name,flow[c.node].name+" / "+c.expect,c.status,()=>goCase(k));
+  if(!all)for(const [k,c] of list)add(c.name,flow[c.node].name+" / "+c.expect,c.status,()=>goCase(k));
   dialog(all?"搜索画布":group==="bad"?"异常用例":group==="pending"?"待核用例":"全部用例",
     '<input id="query" placeholder="搜索名称或业务描述…" aria-label="搜索"><div id="results"></div>');
   function filter(){
     const term=$("query").value.trim().toLowerCase();
-    $("results").innerHTML=targets.map((t,i)=>(t.name+" "+t.detail).toLowerCase().includes(term)?
+    $("results").innerHTML=targets.map((t,i)=>(t.text||(t.name+" "+t.detail).toLowerCase()).includes(term)?
       btn("found",i,`<span>${esc(t.name)}<small>${esc(t.detail)}</small></span>${badge(t.s)}`,"","result"):"").join("")||'<p class="note">暂无匹配项</p>';
   }
   modal.choose=i=>targets[i].action();
@@ -573,6 +595,7 @@ function search(group="all"){
 }
 function goCase(k){
   if(!data.cases[k])return;
+  lookup.value="";filterTree();if(!wide.matches)drawer(false);
   navigate(-1,[],false);inspect(data.cases[k].node,0,k);
 }
 function reset(){
@@ -604,6 +627,7 @@ document.addEventListener("click",e=>{
     deferViewport();
   }
   switch(a){
+    default:workspaceAction(a,k,i);break;
     case "mode":
       if(i&&page<0&&selected>=0&&canOpen(cards[selected]))enter(selected);
       else navigate(-1,[],!!i);
@@ -619,7 +643,7 @@ document.addEventListener("click",e=>{
     case "inspect":inspect(i);break;
     case "enter":enter(i);break;
     case "logic":canOpen(cards[i])?enter(i):closePanel();break;
-    case "tab":tab=i;panel();break;
+    case "tab":tab=i;panel();remember();break;
     case "close":closePanel();break;
     case "depth":navigate(i<0?-1:page,i<0?[]:path.slice(0,i),i>=0);break;
     case "help":help();break;
@@ -707,7 +731,7 @@ function endDrag(e){
 window.addEventListener("pointerup",endDrag);
 window.addEventListener("pointercancel",endDrag);
 window.addEventListener("keydown",e=>{
-  if(modal.open)return;
+  if(modal.open||e.target.closest("input,textarea"))return;
   if(e.metaKey||e.ctrlKey){
     if(e.key.toLowerCase()==="k"){e.preventDefault();search()}
     return;
@@ -745,14 +769,13 @@ window.addEventListener("pagehide",()=>{
   if(drag?.moved||pinch)persist();
   flushViewport();saveNavigation();
 });
-startCanvas();
 if(location.protocol==="http:"){
   setInterval(async()=>{
     try{
-      const response=await fetch("/version",{cache:"no-store"});
+      const response=await fetch("version",{cache:"no-store"});
       const v=await response.text();
       if(!response.ok||v==="error")throw Error();
-      if(v!==version&&!drag&&!pinch&&!queue.length&&!saveTimer){saveNavigation();location.reload()}
+      if(v!==version&&!modal.open&&!drag&&!pinch&&!queue.length&&!saveTimer){saveNavigation();location.reload()}
       else if(!data.demo)$("source").textContent="本地同步";
     }catch{$("source").textContent="同步中断"}
   },2500);

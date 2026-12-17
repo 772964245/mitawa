@@ -1,0 +1,41 @@
+:root{--rail:250px}
+#library{position:fixed;inset:var(--top) auto 0 0;width:var(--rail);background:white;border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:4;padding:16px 12px 10px}
+#library button{justify-content:flex-start;min-height:33px;font-size:13px;max-width:100%}
+#library #switcher{justify-content:space-between;font-size:15px;font-weight:650;border:1px solid var(--line);padding:10px}
+#switcher span,#library .twig button:last-child{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
+#switcher .ico{transform:rotate(90deg)}
+#lookup{font-size:13px;background:#f5f7fb;margin:12px 0;padding:9px 11px}
+#lanes{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}
+#lanes button,.root{width:100%}
+#library small{margin-left:auto}
+#library #bin{border-top:1px solid var(--line);margin-top:10px;padding-top:12px;border-radius:0;color:var(--muted)}
+#tree,#matches{overflow:auto;flex:1;scrollbar-width:thin}
+#tree .root{font-weight:650}
+.signal{width:8px;height:8px;border-radius:50%;margin:0 6px;background:#416bf5}
+.signal.verify{background:#e3972f}.signal.accepted{background:#178366}
+.twig{display:flex;align-items:center;min-width:0;border-radius:8px}
+.twig.here{background:var(--tint);color:#244dca}
+.twig button:first-child,.spacer{width:26px;flex-shrink:0;padding:4px}
+.twig button:last-child{flex:1;padding:6px 3px}
+.twig .ico{width:14px;height:14px}
+.twig button.open .ico{transform:rotate(90deg)}
+#drawer{padding:5px}
+#context{max-width:calc(100% - 302px)}
+#stage{container-type:inline-size}
+#stage .preview{object-position:center}
+.previewTag{position:absolute;bottom:49px;right:6px;font-size:10px;padding:2px 6px;background:#ffffffea;border-radius:5px;border:1px solid #e5ebf3}
+#nodes:empty:before{content:"暂无流程，可从回收站恢复需求";display:block;width:250px;color:var(--muted)}
+#panel{z-index:3}
+.reviewBar{padding:6px 10px;background:#f0f5ff;border-radius:10px;display:flex;align-items:center;justify-content:space-between;color:#244fbb}
+.section{font-size:13px;margin:18px 0 8px;color:#516482}
+.review{width:min(690px,94vw)}
+.editions{margin-top:14px;overflow:auto}
+.reviewActions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;bottom:-20px;padding:14px 0;background:white;border-top:1px solid var(--line)}
+.danger{color:#bd3947;margin-left:auto}
+.event{font-size:12px;padding:6px;color:var(--muted)}
+#project{max-width:min(16vw,220px)}
+@media(min-width:1051px){.showLibrary #stage{left:var(--rail)}.showLibrary #project,.showLibrary .brand .divider{display:none}}
+@media(max-width:1050px){#library{box-shadow:6px 0 20px #24365620}#library:not([hidden]){z-index:5}}
+@media(max-width:800px){#context{max-width:calc(100% - 20px)}#source{display:none}.brand{gap:4px}}
+@container (max-width:900px){#hint,#mini{display:none}}
+@container (max-width:635px){#context{top:9px;left:10px;max-width:calc(100% - 20px)}#filters{left:10px;right:auto;top:60px}#tools{max-width:96%;overflow-x:auto}#tools button{padding:5px}}

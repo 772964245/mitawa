@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mitawa</title>
-<style>__(canvas.css)__</style>
+<style>__(canvas.css)__
+__(workspace.css)__</style>
 </head>
 <body>
 <header>
-  <div class="brand">
+  <div class="brand"><button id="drawer" aria-label="目录"></button>
     <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
       <rect width="32" height="32" rx="9" fill="#355bf5"/>
       <path stroke="white" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3" d="M6.5 22 10 10l6 10 6-10 3.5 12"/>
@@ -18,6 +19,14 @@
   <nav id="modes"></nav>
   <div id="actions"></div>
 </header>
+<aside id="library">
+  <button id="switcher" aria-label="切换项目"></button>
+  <input id="lookup" placeholder="搜索当前项目" aria-label="搜索当前项目">
+  <div id="matches" hidden></div>
+  <div id="lanes"></div>
+  <div id="tree"></div>
+  <button id="bin">回收站</button>
+</aside>
 <main id="stage">
   <div id="world"><svg id="wires"></svg><div id="nodes"></div></div>
   <div id="context" class="float"></div>
@@ -31,7 +40,10 @@
 <dialog id="modal"></dialog>
 <script>
 const initialLayout=__LAYOUT__;
+const userView=__NAV__;
 const data=__BOARD__, version="__VERSION__";
 __(canvas.js)__
+__(workspace.js)__
+startCanvas();
 </script>
 </body></html>

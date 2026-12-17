@@ -36,7 +36,8 @@ class StoreTests(unittest.TestCase):
     def test_locked_migrations(self):
         pinned = ["6171bb6d8d54dde08b7b1d3f5aee9fb478ed14e0a68dbe94a4aea3fd4cc61af0",
                   "4828a6bdac0f4f8437ea2c1d9d306fa757e2aa7a1005a6b7a1a8d02953fd2fc2",
-                  "0af7a40bdd76321d1f994d633abee6b39a31b1f3956e4f30735dcec061ead45c"]
+                  "0af7a40bdd76321d1f994d633abee6b39a31b1f3956e4f30735dcec061ead45c",
+                  "a192e17371cd7dab38296587e8cb0467032f6dc26fa939f8d2dc7d3fd2045240"]
         self.assertEqual([storage.digest(m) for m in storage.MIGRATIONS], pinned)
 
     def test_upgrade_v1_and_reopen(self):

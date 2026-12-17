@@ -82,6 +82,27 @@ MIGRATIONS = (
             workspace TEXT NOT NULL, active_view INTEGER REFERENCES canvas_views)""",
         "INSERT INTO canvas_settings VALUES(1, lower(hex(randomblob(16))), NULL)",
     ),
+    (
+        """CREATE TABLE projects (
+            workspace TEXT PRIMARY KEY, directory TEXT UNIQUE NOT NULL, title TEXT NOT NULL)""",
+        """CREATE TABLE reviews (
+            page_key TEXT PRIMARY KEY, edition INTEGER NOT NULL, approved INTEGER REFERENCES revisions,
+            trashed INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0)""",
+        """CREATE TABLE editions (
+            page_key TEXT NOT NULL REFERENCES reviews, edition INTEGER NOT NULL,
+            revision INTEGER NOT NULL REFERENCES revisions, PRIMARY KEY(page_key,edition))""",
+        """CREATE TABLE review_log (
+            id INTEGER PRIMARY KEY, page_key TEXT NOT NULL REFERENCES reviews, edition INTEGER NOT NULL,
+            revision INTEGER NOT NULL REFERENCES revisions, at TEXT NOT NULL, action TEXT NOT NULL)""",
+        """CREATE TABLE progress (
+            page_key TEXT NOT NULL, edition INTEGER NOT NULL, case_key TEXT NOT NULL,
+            phase TEXT NOT NULL, revision INTEGER NOT NULL REFERENCES revisions,
+            PRIMARY KEY(page_key,edition,case_key),
+            FOREIGN KEY(page_key,edition) REFERENCES editions)""",
+        """CREATE TABLE navigation (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), generation INTEGER NOT NULL)""",
+        "INSERT INTO navigation VALUES(1,0)",
+    ),
 )
 SCHEMA = len(MIGRATIONS)
 
@@ -353,7 +374,7 @@ def layouts(db):
 
 def view_nodes(db, mode, page, parent):
     rev = latest(db)
-    if mode in ("product", "system") and not page and not parent:
+    if mode in ("product", "system", "h5", "web") and not page and not parent:
         rows = db.execute("SELECT page_key FROM pages WHERE revision=?", (rev,))
     elif mode == "logic" and page:
         rows = db.execute(
