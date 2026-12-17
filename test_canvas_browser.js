@@ -14,12 +14,42 @@
   try {
     check(document.querySelectorAll(".node").length === 6, "page count");
     check(document.querySelectorAll(".preview").length === 4, "previews");
+    const description = el(".small .info p");
+    description.textContent = "Restore the original article and the reader's saved position after signing in.";
+    const box = description.getBoundingClientRect();
+    const card = description.closest(".card");
+    const footer = card.querySelector(".foot");
+    check(box.height > 0 && box.bottom <= footer.getBoundingClientRect().top + 0.5,
+          "description stays above actions");
+    for (const action of footer.querySelectorAll("button")) {
+      const rect = action.getBoundingClientRect();
+      check(rect.height > 0 && rect.bottom <= card.getBoundingClientRect().bottom + 0.5,
+            "compact card clips footer button");
+    }
     const world = el("#world");
     const original = world.style.transform;
     button("plus");
     check(world.style.transform !== original, "zoom");
     button("fit");
     check(world.style.transform === original, "fit");
+    const lastPage = flow[5];
+    const previousColumn = lastPage.x;
+    lastPage.x = 3;
+    stage.style.width = "1390px";
+    stage.style.height = "844px";
+    build();
+    drawCards();
+    button("fit");
+    minimap();
+    const hit = el('[data-i="5"] .foot button:last-child').getBoundingClientRect();
+    const map = el("#mini").getBoundingClientRect();
+    check(hit.bottom <= map.top || hit.right <= map.left,
+          "minimap covers action after fit");
+    stage.style.width = stage.style.height = "";
+    lastPage.x = previousColumn;
+    build();
+    drawCards();
+    button("fit");
     const startX=cards[0].x;
     cards[0].x=-36;
     persist();

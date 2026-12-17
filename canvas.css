@@ -41,7 +41,7 @@ body.inspect #stage{right:var(--panel)}
 #tools .ico{width:19px;height:19px}
 #tools #percent{font-size:13px;min-width:57px;font-variant-numeric:tabular-nums}
 #hint{position:absolute;bottom:32px;left:24px;color:var(--muted);font-size:12px;pointer-events:none}
-#mini{bottom:22px;right:22px;padding:6px;cursor:crosshair}
+#mini{bottom:22px;right:22px;padding:6px;cursor:crosshair;height:98px}
 #mini svg{width:146px;height:84px;display:block}
 .node{position:absolute;display:flex;flex-direction:column;cursor:pointer;outline:none}
 .caption{padding:0 1px 10px;gap:4px;height:39px}
@@ -152,5 +152,8 @@ body.inspect #hint{display:none}
 .small .info .status{font-size:11px;padding:3px 6px}
 .small .info b{font-size:14px}
 .small .info{padding:14px}
+/* Mixed product views reserve 81px above the fixed action row. */
+#nodes:has(.preview) .small .info{padding:6px 14px;gap:4px}
+#nodes:has(.preview) .small .info p{line-height:18px}
 #layoutNotice{position:absolute;bottom:86px;left:50%;transform:translateX(-50%);background:#253551ee;color:white;border-radius:10px;font-size:13px;padding:8px 14px;cursor:default;box-shadow:var(--shadow);max-width:95%;white-space:normal}
 #layoutNotice button{padding:3px 6px;margin-left:6px;color:#c7daff;background:#ffffff14}
