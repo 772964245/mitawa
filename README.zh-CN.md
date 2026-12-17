@@ -1,6 +1,6 @@
 # Mitawa
 
-[English](README.md) · 本地验收工作台与 Codex Skill
+[English](README.md) · [macOS 后台运行和登录自启](#macos-后台运行和登录自启) · 本地验收工作台与 Codex Skill
 
 在 Codex 里讨论需求，在浏览器里沿着业务流程查看验收结果。每次运行会保存当时的预期、实测结果和代码版本。代码变了，画布会标出可能需要复测的环节。
 
@@ -61,6 +61,30 @@ python3 -B board.py "/path/to/private-board" serve
 
 默认不访问 GitHub。显式启用 `--online` 时需要已登录的 GitHub CLI。PR 关联表示代码来源，无法证明已上线。详细配置、接入测试和限制见 [英文技术说明](README.md#use-your-own-trusted-adapter)。
 
+## macOS 后台运行和登录自启
+
+如果希望关闭终端或 Codex 后还能查看画布，在解压目录运行下面这条命令。使用当前登录的普通用户，无需 `sudo`。请使用长期保留的 Python 3.9 或更高版本，解释器应放在「下载」和「文稿」目录之外。已安装新版 Skill 的用户也可以在 `~/.agents/skills/mitawa` 目录执行。
+
+```sh
+python3 -B service.py enable
+```
+
+看到 `running | login: on` 后，打开[本地工作台](http://127.0.0.1:43127/)。重启电脑后，登录当前 macOS 账号即可自动启动服务。登录时不会自动弹出浏览器。
+
+| 命令 | 效果 |
+| --- | --- |
+| `python3 -B service.py start` | 立即在后台启动，保留原来的自启设置 |
+| `python3 -B service.py status` | 查看服务、页面响应和自启状态 |
+| `python3 -B service.py stop` | 立即停止，保留自启设置和验收记录 |
+| `python3 -B service.py enable` | 立即启动，以后登录时也自动启动 |
+| `python3 -B service.py disable` | 取消登录自启，当前运行的服务继续工作 |
+
+**第一次接入项目**时，空白页会显示「复制启动提示」。点击后到 Codex 粘贴并补充需求。也可以参考[配置示例](README.md#use-your-own-trusted-adapter)，把配置写入 `~/Library/Application Support/Mitawa/state/project.json`。该目录内的配置和报告请勿公开。服务每 20 秒检查一次，不会自动运行测试、查询 GitHub 或唤醒 Skill。
+
+**已有验收目录**可以继续用上面的前台命令指定路径和端口。后台服务使用固定目录和端口，同一个目录只运行一个查看器。首次启动会把运行文件复制到 `~/Library/Application Support/Mitawa/runtime/`，请保留对应的 Python 解释器。登录自启配置位于 `~/Library/LaunchAgents/local.mitawa.board.plist`。服务意外退出时由 macOS 重启。请仅在可信的个人电脑上使用。
+
+**排查和更新**时，如果端口占用，先停止占用该端口的查看器。服务不可访问时，查看 `~/Library/Application Support/Mitawa/state/service.log`，确认 Python 路径有效且 macOS 允许该登录项在后台运行。升级时先执行 `stop`，再到新版目录执行 `enable`。如果之前没有设置自启且只想临时使用，执行 `start` 即可。卸载前依次执行 `disable` 和 `stop`，删除文件前先备份验收目录。
+
 ## 维护与隐私
 
 - 更新或卸载前，先确认安装目录里只有工具文件。把旧的 `mitawa` 文件夹移到 Skill 目录之外即可停用。更新时再运行新版本的安装脚本。
@@ -68,3 +92,11 @@ python3 -B board.py "/path/to/private-board" serve
 - 仅使用你信任的适配器与验收资料。示例中的失败不会影响你的真实项目。
 
 在下载目录执行 `python3 -B -m unittest -v` 可以验证工作台和安装器。测试只使用临时目录。
+
+## 开发者检查
+
+在源码目录执行 `python3 -B ci.py`。准备 Python 3.9+、Git 和 Node.js 20+。检查会在内存中编译 Python，运行单元测试，生成欢迎页和演示页，再检查页面里的 JavaScript 语法。普通使用无需 Node.js。测试模拟 macOS 后台管理，不会改动登录设置。
+
+如果是可信的普通克隆，且没有自定义 Git 钩子，先确认 `.git/hooks/pre-push` 不存在，再运行 `install -m 755 hooks/pre-push .git/hooks/pre-push`。有现成钩子时请通过原有管理工具集成，避免覆盖。推送前会在临时目录检查每个待推送的分支或标签所指向的版本，并检查空白字符错误。请只对可信代码执行。本地钩子可以绕过，重新克隆后需要重新安装。
+
+仓库公开期间，目标为 main 的 PR 和推送到 main 的变更还会在 GitHub 标准 Ubuntu 和 macOS 运行器上检查。工作流使用只读权限，不上传验收数据或缓存。

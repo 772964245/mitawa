@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mitawa · 本地工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192742;background:#f6f8fc;font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif}header,section,.brand,button{display:flex;align-items:center}header,section{justify-content:space-between}header{background:#fff;border-bottom:1px solid #e3e8f1;padding:16px 5%}.brand{gap:12px;font-weight:650;font-size:21px;letter-spacing:-.7px}.brand span{font-size:14px;color:#63728b;border-left:1px solid #e3e8f1;padding-left:14px;letter-spacing:0;font-weight:500}#status{font-size:13px;color:#19785c}#status:before{display:inline-block;content:'';background:currentColor;border-radius:50%;width:7px;height:7px;margin-right:8px;vertical-align:1px}#status.off{color:#aa5714}main{min-height:calc(100vh - 74px);display:grid;place-items:center;padding:32px 16px 10vh;background:radial-gradient(#dce3f2 .8px,transparent 1px) 0 0/21px 21px}article{text-align:center;width:min(570px,100%);background:#fff;border:1px solid #dfe6f2;border-radius:24px;padding:38px;box-shadow:0 12px 45px #263b6510}h1{font-size:25px;line-height:1.35;margin:14px 0 9px}p,small{color:#61708b}p{margin:0 0 26px}section{border:1px solid #dbe5fc;border-radius:12px;padding:10px 12px 10px 18px;background:#f5f8ff;text-align:left;gap:12px}code{color:#244ec6;font:600 16px/1.6 ui-monospace,monospace}button{cursor:pointer;border:none;background:#325ee7;color:#fff;gap:6px;border-radius:9px;padding:10px 16px;font:inherit;font-size:14px;white-space:nowrap}button:hover{background:#1d46c9}small{display:block;font-size:13px;margin:12px 0 0}textarea{width:100%;margin-top:12px;min-height:128px;border:1px solid #dbe5fc;border-radius:9px;padding:10px;resize:vertical;color:#405171;font:inherit;font-size:13px}footer{margin-top:24px;color:#76849c;border-top:1px solid #edf1f7;padding-top:20px;font-size:13px}@media(max-width:520px){article{padding:24px 18px}h1{font-size:21px}.brand span{display:none}header{padding:12px 18px}main{padding-bottom:32px}}
+</style>
+<header><div class="brand"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#325ee7"/><path d="M8 25V11l10 12 10-12v14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Mitawa<span>验收工作台</span></div><div id="status">本地运行中</div></header>
+<main><article>
+<svg width="158" height="72" viewBox="0 0 158 72" fill="none" aria-hidden="true">
+<path d="M32 36H125" stroke="#90a8ed" stroke-width="2" stroke-dasharray="4 4"/>
+<g fill="#f3f6ff" stroke="#b3c5f8" stroke-width="1.5"><rect x="4" y="20" width="32" height="32" rx="10"/><rect x="122" y="20" width="32" height="32" rx="10"/></g>
+<rect x="53" y="10" width="52" height="52" rx="16" fill="#325ee7"/>
+<g stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 32h12M14 39h7M132 36l4 4 8-9" stroke="#5279ed"/><path d="M62 36Q79 14 96 36Q79 58 62 36Z" stroke="#fff"/><circle cx="79" cy="36" r="5" stroke="#fff"/></g></svg>
+<h1>从 Codex 开始第一次验收</h1>
+<p>在对话里描述需求，流程、证据和历史会显示在这里。</p>
+<section><code>$mitawa</code><button type="button" id="copy">复制启动提示</button></section>
+<small id="hint" aria-live="polite">打开要验收的项目，粘贴提示并补充需求。</small>
+<textarea hidden id="prompt" readonly aria-label="启动提示"></textarea>
+<footer>等待工作台配置　·　0 个用例</footer>
+</article></main>
+<script>
+const config=__CONFIG__,version='__VERSION__', byId=id=>document.getElementById(id);
+const promptText='$mitawa 请先只读分析当前项目，为下面的需求梳理业务流程、验收标准和待确认项。将工作台配置写到 '+config+' ，不要修改业务代码，未执行的用例保持未运行。我的需求是：';
+byId('copy').onclick=async()=>{try{await navigator.clipboard.writeText(promptText);byId('copy').textContent='已复制';byId('hint').textContent='在 Codex 里粘贴，写上需求后发送。'}catch{let area=byId('prompt');area.hidden=false;area.value=promptText;area.select();byId('hint').textContent='请复制下方提示，在 Codex 里补充需求。'}};
+setInterval(async()=>{let el=byId('status');try{let r=await fetch('/version',{cache:'no-store'});let v=await r.text();if(!r.ok||v==='error')throw Error();if(v!==version)location.reload();el.className='';el.textContent='本地运行中'}catch{el.className='off';el.textContent='请检查本地服务'}},2500)
+</script></html>

@@ -254,14 +254,20 @@ def brief(board):
     return out
 
 
-def refresh(root, remote=False):
-    board = collect(root, remote)
+def refresh(root, remote=False, welcome=False):
+    cfg = root / "project.json"
+    if welcome and (not cfg.exists() or read(cfg).get("cases") == {}):
+        board = dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
+        template = (HERE / "welcome.html").read_text(encoding="utf-8")
+        template = template.replace("__CONFIG__", dump(str(cfg)).replace("<", "\\u003c"))
+    else:
+        board = collect(root, remote)
+        template = (HERE / "template.html").read_text(encoding="utf-8")
     packed = dump(board)
     token = hashlib.sha256(packed.encode()).hexdigest()
     index = root / "index.html"
     raw = root / "board.json"
     previous = root / "version"
-    template = (HERE / "template.html").read_text()
     token = hashlib.sha256((token + template).encode()).hexdigest()
     if previous.exists() and previous.read_text() == token and index.exists() and raw.exists() and (root / "summary.json").exists():
         return token
@@ -280,7 +286,7 @@ def refresh(root, remote=False):
     return token
 
 
-def serve(root, port, remote=False, interval=20):
+def serve(root, port, remote=False, interval=20, welcome=False):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -304,13 +310,13 @@ def serve(root, port, remote=False, interval=20):
             pass
 
     http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    refresh(root, remote)
+    refresh(root, remote, welcome)
 
     def poll():
         while True:
             time.sleep(interval)
             try:
-                refresh(root, remote)
+                refresh(root, remote, welcome)
             except Exception as exc:
                 print("Scan failed:", type(exc).__name__, flush=True)
                 write(root / "version", "error")
@@ -326,10 +332,11 @@ if __name__ == "__main__":
     cli.add_argument("action", choices=["serve", "scan", "record"])
     cli.add_argument("--report", type=Path)
     cli.add_argument("--online", action="store_true", help="opt in to gh read requests")
+    cli.add_argument("--welcome", action="store_true", help="show setup page while waiting for cases")
     cli.add_argument("--port", type=int, default=0)
     args = cli.parse_args()
     if args.action == "serve":
-        serve(args.project, args.port, args.online, 120 if args.online else 20)
+        serve(args.project, args.port, args.online, 120 if args.online else 20, args.welcome)
     else:
         if args.action == "record":
             if not args.report:
