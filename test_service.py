@@ -88,22 +88,22 @@ class ServiceTests(unittest.TestCase):
     def test_installed_runtime_and_welcome(self):
         with patch("service.SOURCE", install.install(self.home)):
             self.manage("enable")
-        for name in ("board.py", "template.html", "welcome.html"):
+        for name in ("board.py", "storage.py", "canvas.js", "canvas.css", "template.html", "welcome.html"):
             self.assertEqual((self.app.runtime / name).read_bytes(),
                              (service.SOURCE / name).read_bytes())
         root = self.app.state
         first = board.refresh(root, welcome=True)
         page = (root / "index.html").read_text()
-        self.assertIn(str(root / "project.json"), page)
+        self.assertIn(str(root), page)
         self.assertIn(first, page)
         self.assertFalse((root / "runs").exists())
-        board.write(root / "project.json", '{"cases":{}}')
+        self.assertTrue((root / "mitawa.sqlite3").is_file())
         self.assertEqual(first, board.refresh(root, welcome=True))
         with self.assertRaises(ValueError):
             board.refresh(root)
-        board.write(root / "project.json", board.dump(dict(
+        board.configure(root, dict(
             title="Demo", flow=[dict(name="Save")],
-            cases=dict(save=dict(name="Save article", expect="saved", watch={})))))
+            cases=dict(save=dict(name="Save article", expect="saved", watch={}))))
         self.assertNotEqual(first, board.refresh(root, welcome=True))
-        self.assertEqual(board.read(root / "summary.json")["cases"]["save"]["status"],
+        self.assertEqual(board.brief(board.collect(root))["cases"]["save"]["status"],
                          "unverified")

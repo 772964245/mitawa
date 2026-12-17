@@ -5,7 +5,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
 NAME = "mitawa"
-FILES = ("SKILL.md", "agents/openai.yaml", "board.py", "template.html",
+FILES = ("SKILL.md", "agents/openai.yaml", "board.py", "storage.py", "canvas.js", "canvas.css", "template.html",
          "service.py", "welcome.html", "demo.py", "README.md", "README.zh-CN.md")
 
 

@@ -1,11 +1,14 @@
 """Local evidence board. Only the trusted adapter runs the tests."""
 import argparse
+import copy
 import datetime
 import fnmatch
 import hashlib
 import json
 import os
+import sys
 import re
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -16,8 +19,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+# launchd starts the viewer in isolated mode without the script directory.
+if sys.flags.isolated:
+    sys.path.insert(0, str(HERE))
+
+import storage
 
 
 def dump(value):
@@ -135,12 +141,38 @@ def signature(case):
     return hashlib.sha256(dump(case).encode()).hexdigest()
 
 
-def record(root, report, online=False):
-    cfg = read(root / "project.json")
+def rule_signature(cfg, case):
+    pages = cfg.get("flow", [])
+    if not pages:
+        return None
+    node = pages[case.get("node", 0)]
+
+    def rules(n):
+        return {k: ([rules(c) for c in v] if k in ("logic", "children") else v)
+                for k, v in n.items() if k not in ("x", "y", "image", "imageLabel")}
+
+    if not node.get("logic"):
+        return None
+    return signature(rules(dict(node, id=node.get("id", str(case.get("node", 0))))))
+
+
+def record(root, report, online=False, expected_revision=None):
+    with storage.connect(root) as db:
+        cfg = storage.project(db)
+        revision = storage.latest(db)
+    if not cfg:
+        raise ValueError("Configure a project first")
+    if expected_revision is not None and revision != expected_revision:
+        raise ValueError("Project changed during this run")
     case = cfg["cases"][report["case"]]
     if report["status"] not in ("pass", "fail", "blocked"):
         raise ValueError("invalid verdict")
     checks = report.get("checks", [])
+    if not isinstance(checks, list) or any(
+        not isinstance(c, (tuple, list)) or len(c) != 3 or
+        c[0] not in ("pass", "fail", "blocked", "warn") for c in checks
+    ):
+        raise ValueError("Invalid check")
     if report["status"] == "pass" and (
         not checks or not any(c[0] == "pass" for c in checks)
         or any(c[0] not in ("pass", "warn") for c in checks)
@@ -148,7 +180,17 @@ def record(root, report, online=False):
         raise ValueError("missing, blocked or failed checks")
     if report.get("contract", signature(case)) != signature(case):
         raise ValueError("criteria changed during this run")
+    rules = rule_signature(cfg, case)
+    if report.get("rules", rules) != rules:
+        raise ValueError("logic changed during this run")
+    for step, evidence in report.get("observations", {}).items():
+        if (step not in case.get("steps", []) or not isinstance(evidence, list)
+                or len(evidence) != 2 or evidence[0] not in ("pass", "fail", "blocked", "warn")
+                or not isinstance(evidence[1], str) or not evidence[1].strip()
+                or report["status"] == "pass" and evidence[0] != "pass"):
+            raise ValueError("Invalid or contradictory step observation")
     report = dict(report)
+    report["rules"] = rules
     report.setdefault("photos", [])
     report.setdefault("checks", [])
     report.setdefault("at", now())
@@ -162,13 +204,20 @@ def record(root, report, online=False):
             links.append(dict(trace(cfg["repos"][key], rev, anchor, online), repo=key))
     envelope = dict(report, recorded=now(), links=links, criteria=case["expect"],
                     contract=signature(case))
-    write(root / "runs" / f"{time.time_ns()}.json", dump(envelope))
+    with storage.connect(root, write=True) as db:
+        storage.append_run(db, revision, envelope)
     return envelope
 
 
 def run_case(root, key, versions, adapter, online=False):
     """Run a trusted project adapter. Never infer pass from exit status alone."""
-    case = read(root / "project.json")["cases"][key]
+    with storage.connect(root) as db:
+        cfg = storage.project(db)
+        revision = storage.latest(db)
+    if not cfg:
+        raise ValueError("Configure a project first")
+    case = cfg["cases"][key]
+    rules = rule_signature(cfg, case)
     contract = signature(case)
     started = time.monotonic()
     run = key + "-" + str(time.time_ns())
@@ -185,28 +234,125 @@ def run_case(root, key, versions, adapter, online=False):
     result.update(case=key, run=run, versions=versions, contract=contract)
     result.setdefault("at", at)
     result.setdefault("seconds", round(time.monotonic() - started, 3))
-    record(root, result, online)
-    refresh(root, online)
+    record(root, result, online, revision)
+    render(root, online)
     return code or (0 if result["status"] == "pass" else 1)
 
 
-def collect(root, remote=False):
-    cfg = read(root / "project.json")
-    if not cfg.get("cases"):
-        raise ValueError("empty project")
-    board = {k: cfg[k] for k in ("title", "flow", "note") if k in cfg}
-    board.update(cases={}, scans={}, online=remote)
-    history = [read(f) for f in sorted((root / "runs").glob("*.json"), reverse=True)]
+def aggregate(states):
+    """Only unanimous current passes give a green node."""
+    values = set(states)
+    if not values or values == {"unverified"}:
+        return "unverified"
+    for status in ("fail", "blocked", "stale"):
+        if status in values:
+            return status
+    return "pass" if values == {"pass"} else "partial"
+
+
+def case_status(case):
+    if not case["history"]:
+        return "unverified"
+    if case["hits"] or case["alerts"]:
+        return "stale"
+    latest = case["history"][0]
+    if latest["status"] != "pass":
+        return latest["status"]
+    checks = latest.get("checks", [])
+    if not checks or any(row[0] != "pass" for row in checks):
+        return "partial"
+    return "pass"
+
+
+def graph_ids(nodes):
+    ids = {n["id"] for n in nodes}
+    if len(ids) != len(nodes) or any(not isinstance(i, str) or not i for i in ids):
+        raise ValueError("Nodes need unique string IDs")
+    for node in nodes:
+        for edge in node.get("next", []):
+            if not isinstance(edge, list) or len(edge) != 2 or edge[0] not in ids:
+                raise ValueError("Expected [local target ID, label]")
+    return ids
+
+
+def steps_in(nodes):
+    ids = graph_ids(nodes)
+    for node in nodes:
+        children = steps_in(node.get("children", []))
+        if ids.intersection(children):
+            raise ValueError("Duplicate logic step")
+        ids.update(children)
+    return ids
+
+
+def configure(root, config):
+    """Add an immutable project revision after validating all graph references."""
+    cfg = copy.deepcopy(config)
+    if not isinstance(cfg.get("cases"), dict) or not cfg["cases"] or not cfg.get("title"):
+        raise ValueError("A title and at least one case are required")
+    if not cfg.get("flow"):
+        cfg["flow"] = [dict(name=cfg["title"])]
+    with storage.connect(root, write=True) as db:
+        # Match legacy, unnamed IDs by unique page name, never by a new array index.
+        previous = {}
+        reserved = {n["id"] for n in cfg["flow"] if "id" in n}
+        used = set(reserved)
+        for key, name in db.execute("SELECT page_key,name FROM pages ORDER BY revision DESC"):
+            previous.setdefault(name, set()).add(key)
+            reserved.add(key)
+        next_id = 0
+        for node in cfg["flow"]:
+            if "id" in node:
+                continue
+            candidates = previous.get(node["name"], set()) - used
+            if len(candidates) == 1:
+                node["id"] = candidates.pop()
+            else:
+                while str(next_id) in reserved:
+                    next_id += 1
+                node["id"] = str(next_id)
+                reserved.add(node["id"])
+            used.add(node["id"])
+        graph_ids(cfg["flow"])
+        known = [steps_in(n.get("logic", [])) for n in cfg["flow"]]
+        for key, case in cfg["cases"].items():
+            idx = case.setdefault("node", 0)
+            if type(idx) is not int or not 0 <= idx < len(known) or not set(case.get("steps", [])) <= known[idx]:
+                raise ValueError("Unknown page or logic step for " + key)
+            if not isinstance(case.get("watch"), dict) or not set(case["watch"]) <= set(cfg.get("repos", {})):
+                raise ValueError("Unknown watched repository for " + key)
+        return storage.save_project(db, cfg, signature(cfg))
+
+
+def collect(root, remote=False, welcome=False):
+    with storage.connect(root) as db:
+        cfg = storage.project(db)
+        revision = storage.latest(db)
+        history = storage.runs(db)
+    if not cfg:
+        if welcome:
+            return dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
+        raise ValueError("Configure a project first")
+    board = {k: cfg[k] for k in ("title", "flow", "note", "demo", "events") if k in cfg}
+    board.update(cases={}, scans={}, online=remote, revision=revision)
     covered = set()
+    grouped = {}
+    for run in history:
+        grouped.setdefault(run["case"], []).append(run)
     for key, case in cfg["cases"].items():
-        rows = [r for r in history if r["case"] == key]
+        rows = grouped.get(key, [])
         item = board["cases"][key] = dict(name=case["name"], node=case.get("node", 0),
                                          expect=case["expect"], history=rows, hits=[], alerts=[])
+        item["steps"] = case.get("steps", [])
+        item["input"] = case.get("input", "")
+        item["layer"] = case.get("layer", "")
         if not rows:
             continue
         last = rows[0]
         if last["contract"] != signature(case):
             item["alerts"].append("验收定义改变")
+        if last.get("rules") != rule_signature(cfg, case):
+            item["alerts"].append("页面逻辑改变")
         for repo, patterns in case["watch"].items():
             rev = last["versions"].get(repo)
             if not rev:
@@ -222,7 +368,9 @@ def collect(root, remote=False):
                 if any(fnmatch.fnmatchcase(path, p) for p in patterns):
                     covered.add((scope, path))
                     item["hits"].append(repo + "/" + path)
-    for node in board.get("flow", []):
+    for case in board["cases"].values():
+        case["status"] = case_status(case)
+    for idx, node in enumerate(board["flow"]):
         node["hits"] = []
         for scope, diff in board["scans"].items():
             repo = scope.split("@")[0]
@@ -230,6 +378,10 @@ def collect(root, remote=False):
                 if any(fnmatch.fnmatchcase(path, p) for p in node.get("watch", {}).get(repo, [])):
                     covered.add((scope, path))
                     node["hits"].append(repo + "/" + path)
+        states = [c["status"] for c in board["cases"].values() if c["node"] == idx]
+        if node["hits"]:
+            states.append("stale")
+        node["status"] = aggregate(states)
     board["unmapped"] = [s + "/" + p for s, d in board["scans"].items()
                          for p in d["files"] if (s, p) not in covered]
     return board
@@ -237,16 +389,17 @@ def collect(root, remote=False):
 
 def brief(board):
     """Provide a small machine-readable handoff. No screenshots or logs."""
-    out = {"title": board["title"], "cases": {}, "unmapped": len(board["unmapped"])}
+    out = {"title": board["title"], "cases": {}, "unmapped": len(board["unmapped"]),
+           "revision": board.get("revision"), "schema": storage.SCHEMA}
     for key, case in board["cases"].items():
         if not case["history"]:
-            out["cases"][key] = {"status": "unverified"}
+            out["cases"][key] = {"status": "unverified", "current_status": "unverified"}
             continue
         last = case["history"][0]
         prs = {str(link.get("slug", link["repo"])) + "#" + str(n)
                for link in last["links"] for n in link["prs"]}
         out["cases"][key] = dict(
-            at=last["at"], status=last["status"], headline=last["headline"],
+            at=last["at"], status=last["status"], current_status=case["status"], headline=last["headline"],
             hits=case["hits"], alerts=case["alerts"], prs=sorted(prs),
             versions=last["versions"], run=last["run"])
     out["sources"] = {k: {field: value for field, value in s.items() if field != "files"}
@@ -254,50 +407,82 @@ def brief(board):
     return out
 
 
-def refresh(root, remote=False, welcome=False):
-    cfg = root / "project.json"
-    if welcome and (not cfg.exists() or read(cfg).get("cases") == {}):
-        board = dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
+def with_layout(root, html):
+    if "__LAYOUT__" not in html:
+        return html
+    with storage.connect(root) as db:
+        layout = storage.layouts(db)
+    return html.replace("__LAYOUT__", dump(layout).replace("<", "\\u003c"), 1)
+
+
+def render(root, remote=False, welcome=False, live=False):
+    board = collect(root, remote, welcome)
+    if not board["cases"]:
         template = (HERE / "welcome.html").read_text(encoding="utf-8")
-        template = template.replace("__CONFIG__", dump(str(cfg)).replace("<", "\\u003c"))
+        template = template.replace("__CONFIG__", dump(str(root)).replace("<", "\\u003c"))
     else:
-        board = collect(root, remote)
+        changes = dict(scans=board["scans"], unmapped=board["unmapped"])
+        storage.remember_scan(root, board["revision"], signature(changes), changes)
         template = (HERE / "template.html").read_text(encoding="utf-8")
+        for name in ("canvas.css", "canvas.js"):
+            template = template.replace("__(" + name + ")__", (HERE / name).read_text(encoding="utf-8"))
     packed = dump(board)
-    token = hashlib.sha256(packed.encode()).hexdigest()
-    index = root / "index.html"
-    raw = root / "board.json"
-    previous = root / "version"
-    token = hashlib.sha256((token + template).encode()).hexdigest()
-    if previous.exists() and previous.read_text() == token and index.exists() and raw.exists() and (root / "summary.json").exists():
-        return token
-    if raw.exists():
-        old = read(raw)
-        for key in ("scans", "unmapped"):
-            if old.get(key) != board[key]:
-                write(root / "changes" / f"{time.time_ns()}.json",
-                      dump(dict(at=now(), scans=board["scans"], unmapped=board["unmapped"])))
-                break
+    token = hashlib.sha256((packed + template).encode()).hexdigest()
     html = template.replace("__VERSION__", token).replace("__BOARD__", packed.replace("<", "\\u003c"))
-    write(root / "summary.json", dump(brief(board)))
-    write(raw, packed)
-    write(index, html)
-    write(previous, token)
+    return token, html if live else with_layout(root, html), packed
+
+
+def refresh(root, remote=False, welcome=False):
+    """Export a portable HTML snapshot. The live server renders directly from SQLite."""
+    token, html, _ = render(root, remote, welcome)
+    write(root / "index.html", html)
     return token
 
 
-def serve(root, port, remote=False, interval=20, welcome=False):
+def make_server(root, port, remote=False, welcome=False):
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            host = f"127.0.0.1:{self.server.server_port}"
+            if self.path != "/layout":
+                return self.send_error(404)
+            if (self.headers.get("Host") != host or self.headers.get("Origin") != "http://" + host
+                    or self.headers.get_content_type() != "application/json"
+                    or self.headers.get("Transfer-Encoding")):
+                return self.send_error(403)
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 1_048_576:
+                    return self.send_error(413)
+                self.connection.settimeout(8)
+                payload = json.loads(self.rfile.read(size))
+                generation = storage.save_layout(root, payload)
+            except storage.LayoutConflict:
+                return self.send_error(409)
+            except (ValueError, RecursionError, OverflowError):
+                return self.send_error(400)
+            except (sqlite3.Error, OSError):
+                return self.send_error(503)
+            data = str(generation).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_GET(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
             route = self.path.split("?", 1)[0]
-            paths = {"/": ("index.html", "text/html"), "/version": ("version", "text/plain"),
-                     "/board.json": ("board.json", "application/json")}
+            paths = {"/": (1, "text/html"), "/version": (0, "text/plain"),
+                     "/board.json": (2, "application/json")}
             if route not in paths:
                 return self.send_error(404)
-            name, mime = paths[route]
-            data = (root / name).read_bytes()
+            pos, mime = paths[route]
+            item = self.server.current[pos]
+            if pos == 1:
+                item = with_layout(root, item)
+            data = item.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -309,17 +494,23 @@ def serve(root, port, remote=False, interval=20, welcome=False):
         def log_message(self, *args):
             pass
 
+    current = render(root, remote, welcome, live=True)
     http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    refresh(root, remote, welcome)
+    http.current = current
+    return http
+
+
+def serve(root, port, remote=False, interval=20, welcome=False):
+    http = make_server(root, port, remote, welcome)
 
     def poll():
         while True:
             time.sleep(interval)
             try:
-                refresh(root, remote, welcome)
+                http.current = render(root, remote, welcome, live=True)
             except Exception as exc:
                 print("Scan failed:", type(exc).__name__, flush=True)
-                write(root / "version", "error")
+                http.current = ("error", *http.current[1:])
 
     threading.Thread(target=poll, daemon=True).start()
     print(f"http://127.0.0.1:{http.server_port}/", flush=True)
@@ -329,17 +520,24 @@ def serve(root, port, remote=False, interval=20, welcome=False):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("project", type=Path)
-    cli.add_argument("action", choices=["serve", "scan", "record"])
-    cli.add_argument("--report", type=Path)
+    cli.add_argument("action", choices=["serve", "scan", "configure", "record", "summary", "backup", "export"])
     cli.add_argument("--online", action="store_true", help="opt in to gh read requests")
     cli.add_argument("--welcome", action="store_true", help="show setup page while waiting for cases")
     cli.add_argument("--port", type=int, default=0)
     args = cli.parse_args()
     if args.action == "serve":
         serve(args.project, args.port, args.online, 120 if args.online else 20, args.welcome)
-    else:
-        if args.action == "record":
-            if not args.report:
-                cli.error("--report required")
-            record(args.project, read(args.report), args.online)
+    elif args.action == "backup":
+        with storage.connect(args.project) as db:
+            print(storage.backup(db, args.project / storage.NAME))
+    elif args.action == "export":
         print(refresh(args.project, args.online))
+    else:
+        if args.action == "configure":
+            configure(args.project, json.load(sys.stdin))
+        elif args.action == "record":
+            record(args.project, json.load(sys.stdin), args.online)
+        if args.action == "scan":
+            print(render(args.project, args.online)[0])
+        else:
+            print(dump(brief(collect(args.project, args.online))))

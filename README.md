@@ -30,8 +30,7 @@ python3 -B demo.py
 
 Open the printed `index.html` path in your browser. The demo uses a temporary
 directory and synthetic data. One check **fails on purpose**. An article
-appears in the reading list but disappears after a restart. Click **全局画布**
-for the workflow, **逻辑与证据** for expectations and **历史** for past runs.
+appears in the reading list but disappears after a restart. Drag the background to pan, scroll to zoom, drag a card to move it, or press F to fit. Use Cmd/Ctrl K to jump to a step. Open **展开逻辑** on **离线阅读**, then **深入流程** on **读取本地缓存**. Select a step to compare its evidence with the full case and **历史**. Esc returns one level. In the local viewer, positions and the viewport persist in SQLite across restarts. An offline HTML export includes the saved arrangement but cannot write it back.
 
 ### 3. Install the optional Codex Skill
 
@@ -62,7 +61,7 @@ For a real project, open the repository in Codex and ask for a read-only review.
 ### 5. Watch for changes
 
 Real checks require a trusted project adapter, and Git is needed to track changes.
-Once your private directory contains [project.json](#use-your-own-trusted-adapter),
+After [configuring the private SQLite directory](#use-your-own-trusted-adapter),
 replace the path below and start the viewer from the Mitawa source folder.
 
 ```sh
@@ -101,9 +100,9 @@ even after a restart. It does not open a browser window at login.
 | `python3 -B service.py disable` | Remove login startup. Leave the current session running. |
 
 **First project.** The empty board is ready for setup. Click **复制启动提示**
-to copy a Codex prompt and add your requirement. Or create
-`~/Library/Application Support/Mitawa/state/project.json` using the
-[configuration example](#use-your-own-trusted-adapter). Keep the file and
+to copy a Codex prompt and add your requirement. Or use the
+[configuration example](#use-your-own-trusted-adapter) with
+`~/Library/Application Support/Mitawa/state`. Keep the database and
 any reports private. The viewer checks every 20 seconds. It never runs tests
 or queries GitHub. Ordinary Codex conversations stay independent.
 
@@ -125,8 +124,10 @@ the state folder before removing any files.
 
 ## Use your own trusted adapter
 
-Keep a private project folder outside this source tree. Put the configuration
-below in project.json. Use an absolute checkout path or ~/path. Each scenario
+Keep a private project directory outside this source tree. Use
+`board.configure(Path(project), config)` or pipe the following object to
+`python3 -B board.py PROJECT configure` on standard input. Each call stores
+one immutable revision when the configuration changes. Use an absolute checkout path or ~/path. Each scenario
 records the SHAs of all watched repositories. The node index starts at zero.
 
 ```json
@@ -154,10 +155,10 @@ report). Pin versions to the actual fixture source before testing. The adapter
 owns environment startup, cleanup, mocks, browser tests and independent assertions.
 The board checks status consistency, captures adapter exceptions as blocked,
 saves each run and regenerates the UI. A failing command cannot produce a pass.
-Test the adapter independently. Anyone with write access to this local folder can edit the evidence. No arbitrary commands are loaded from project.json.
+Test the adapter independently. Anyone with write access to this local folder can edit the evidence. Never run commands supplied by report data.
 
-An external runner may instead supply a JSON report using
-`python3 -B board.py PROJECT record --report FILE`. Required fields include
+An external runner can pipe a JSON report to
+`python3 -B board.py PROJECT record` on standard input. Required fields include
 case, versions (repository keys to full tested Git SHAs), headline, status
 (pass/fail/blocked), checks (arrays of status/label/description, including
 warn for non-blocking observations). Optional fields include input, seconds,
@@ -166,14 +167,46 @@ See demo.py. Report import trusts the external producer. Do not import data
 from untrusted sources. Versions for dirty source trees need a separate
 snapshot. A commit SHA alone cannot certify uncommitted changes.
 
+## Canvas data
+
+The original indexed flow still works. For a branching canvas, use the example in `demo.py` as a reference. All assets are embedded in the generated snapshot.
+
+- Give each flow entry a unique string `id`, a `name`, optional `desc`, grid coordinates `x` and `y`, and an optional `image` data URL. Use `next: [["target-id", "label"]]` for transitions within this level. Use an empty array at a terminal. Omitting `next` keeps sequential navigation.
+- Put steps in the page's `logic` array. Use unique IDs within the page, the same edge format, optional `kind: "decision"`, and nested `children` arrays. Keep each edge within its sibling list.
+- A case references one zero-based `node` and may include `steps` (IDs), `layer` (evidence scope) and planned `input`. One page can have many cases. Reports may add `observations` keyed by step ID, with each value a pair such as `["pass", "Found one row"]`. A failing case does not identify a failing step on its own.
+- Record decisions in project-level `events` with `node`, ISO `at`, `title`, `before` and `after`. These entries are explicit. Run history is recorded separately.
+- A page pass covers only its linked cases. Warning checks, missing runs and stale results prevent an all-pass state. In the summary, `current_status` describes current evidence and `status` preserves the last reported verdict. Logic changes on the page require revalidation. Moving a node does not.
+
+### User layouts
+
+The viewer stores positions and viewport center/zoom separately for the product overview, system overview and each nested logic graph. Dragging a node saves the surrounding arrangement. A new node yields to existing positions. Keep IDs stable across edits, renames and reordering. Never reuse IDs for unrelated elements. Recompute case indices after reordering. When IDs are omitted the configurator can reuse unique page names, but cannot infer a rename. Reset affects only the current level. A stale browser cannot overwrite another tab's saved arrangement. Layout saves do not change project revisions or evidence.
+
 ## Reconciliation
 
 Run `python3 -B board.py PROJECT scan` even when no agent was used, or
 `python3 -B board.py PROJECT serve` to poll Git every 20 seconds on loopback.
 Stop with Ctrl+C. Offline HTML is a snapshot. The live view polls a digest.
-summary.json is compact enough for an agent. board.json and runs/ contain full
-evidence. changes/ keeps observed Git deltas. Archives grow with evidence.
-Back up the private directory separately. Use one writer per project.
+Use `python3 -B board.py PROJECT summary` for compact agent output and
+`python3 -B board.py PROJECT export` for a portable HTML snapshot.
+
+## Storage and upgrades
+
+Each private directory contains one SQLite database, `mitawa.sqlite3`.
+The viewer renders in memory. JSON is a transport format only. Legacy file
+workspaces are ignored, never rewritten. Reconfigure from source in a fresh
+directory. Python includes SQLite. No additional database server is needed.
+
+Use `python3 -B board.py PROJECT backup` to create a timestamped backup.
+Before upgrading an older SQLite database, Mitawa makes an integrity-checked
+backup and runs pending migrations in a transaction. Newer or incompatible
+schemas are rejected. Stop the service before recovery. Copy the backup
+to a fresh directory as `mitawa.sqlite3` and check its summary with a compatible
+version before restarting. Keep backups private.
+
+Contributors must append migrations in `storage.py`. Keep existing statements
+and checksums unchanged. Extend the pinned list and tests in `test_storage.py`
+for each new migration. Database schema versions, project revisions and tested
+Git SHAs have separate meanings.
 
 Watch patterns use Python fnmatchcase (asterisks include subdirectories).
 An optional flow node watch maps additional files to untested pages. Commits,
@@ -193,7 +226,7 @@ divergent comparisons require review. Local refs are never fetched or changed.
 ## Boundaries
 
 Trust the supplied paths and adapter. The loopback server is meant for a
-single-user machine. It serves only a dashboard, version and board.json.
+single-user machine. It serves the dashboard, version and an in-memory board response. The only write endpoint is a same-origin POST to `/layout`.
 Reports, browser captures, commit metadata and filenames can contain private
 information. Do not publish them. No cloud sync, production credentials,
 automatic releases or user data are required.
@@ -204,7 +237,7 @@ Run `python3 -B ci.py` from the source folder with Python 3.9+, Git and
 Node.js 20+. This compiles Python in memory, runs the test suite, generates
 the setup and demo pages, and checks their JavaScript syntax. Node is only
 needed for contributor checks. The tests simulate launchd without changing
-your login settings.
+your login settings. Use `python3 -B ci.py --browser google-chrome` for the same headless interaction tests run on the public Ubuntu runner.
 
 For a trusted clone with no custom Git hooks, install the optional local
 gate with `install -m 755 hooks/pre-push .git/hooks/pre-push`. Check first

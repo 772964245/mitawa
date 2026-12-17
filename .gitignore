@@ -10,3 +10,8 @@ summary.json
 index.html
 version
 .env*
+
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.*.bak
+*.db
