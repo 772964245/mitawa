@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.DS_Store
+state/
+runs/
+changes/
+project.json
+board.json
+summary.json
+index.html
+version
+.env*

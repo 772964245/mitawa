@@ -1,0 +1,5 @@
+interface:
+  display_name: "Mitawa"
+  short_description: "Inspect local acceptance evidence, PR links and source drift."
+policy:
+  allow_implicit_invocation: false

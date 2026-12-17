@@ -1,0 +1,102 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mitawa</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#192742;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif}button,a{cursor:pointer;color:inherit;font:inherit;text-decoration:none}button{border:0;background:none;padding:8px 14px;border-radius:9px;white-space:nowrap}button:hover,button.sel{color:#315ee9;background:#edf2ff}a{color:#315ee9}a:hover{text-decoration:underline}
+header,.row,nav,.options,.photos{display:flex;align-items:center;gap:8px}header{background:white;border-bottom:1px solid #dfe5ef;justify-content:space-between;padding:12px 4%;min-height:68px}header strong{font-size:17px}small,.muted,footer{color:#6c7991;font-size:12px}#logo{background:#335be7;color:white;padding:2px 8px;border-radius:9px;font-size:19px}main{max-width:1220px;margin:auto;padding:20px 24px}h1{font-size:23px;margin:6px 0 16px}h2{font-size:19px;margin:0 0 10px}h3{font-size:16px;margin:12px 0}p{margin:6px 0 16px}.row{justify-content:space-between;flex-wrap:wrap}.options{overflow:auto;margin-bottom:14px}.options button{border:1px solid #dce3f0;background:white;min-width:132px;padding:10px 15px;text-align:left}.options button.sel{border-color:#5079fb;background:#eff4ff}.pill{display:inline-block;font-size:12px;padding:3px 8px;border-radius:7px;background:#edf1f8;white-space:nowrap}.pass{background:#e2f6ef;color:#037854}.fail{background:#ffeaeb;color:#bd3642}.blocked,.warn{background:#fff1d8;color:#975713}.case{display:grid;grid-template-columns:40% 60%;background:white;border:1px solid #dfe5ef;border-radius:20px;overflow:hidden;min-height:535px}.shot,#map{background:radial-gradient(#d5dff2 1px,transparent 1px) 0 0/19px 19px,#edf2fb}.shot{display:flex;align-items:center;flex-direction:column;justify-content:center;gap:14px;padding:18px 4px;border-right:1px solid #e1e6f0}.shot img{width:auto;height:clamp(386px,56vh,590px);max-width:96%;object-fit:contain;cursor:zoom-in;border:5px solid #162339;border-radius:26px;box-shadow:0 10px 24px #223a6924}.photos{gap:2px;background:#ffffffed;border-radius:12px;padding:4px;flex-wrap:wrap;justify-content:center}.photos button{font-size:13px;padding:6px 10px}.panel{padding:10px 28px 20px;min-width:0}.tabs{gap:14px;overflow:auto;border-bottom:1px solid #e1e6f0;margin-bottom:18px}.tabs button{border-radius:0;padding:10px 4px;font-weight:550;border-bottom:2px solid transparent}.tabs .sel{background:none;border-color:#315ee9}.check{margin:12px 0;display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start}.check p{font-size:13px;color:#51627a;margin:2px 0}.box,.sheet{border:1px solid #dfe6f2;border-radius:14px;padding:15px 19px;margin:10px 0;background:white;overflow-wrap:anywhere}.text{color:#526380}table{width:100%;border-collapse:collapse;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:6px 7px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc}td:first-child,th:first-child{text-align:left}.mono,pre{font:12px/1.7 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}summary{cursor:pointer}details{margin-top:11px}footer{margin-top:14px}.mark{font-size:13px;color:#a05404;background:#fff2df;padding:8px 12px;border-radius:8px}#map{overflow:auto;height:65vh;min-height:360px;cursor:grab;display:flex;align-items:safe center;border-radius:15px}#track{display:flex;gap:25px;padding:26px;width:max-content;transform-origin:top left}.node{width:172px;position:relative;background:white;padding:11px;border-radius:16px;border:1px solid #d6deed;box-shadow:0 4px 12px #24355a0c}.node img{width:100%;border-radius:9px;display:block;margin:10px 0}.node:not(:last-child):after{position:absolute;content:'→';right:-21px;top:48%;color:#748aad}.node.hot{cursor:pointer;border:2px solid #4664e0}.sheet{padding:24px}.selrow{background:#f1f5ff}dialog{border:none;background:none;max-height:98vh}dialog::backdrop{background:#091729b8}dialog img{max-height:88vh;max-width:84vw;border-radius:18px;cursor:zoom-out}.failtext{color:#be3842}.padded{padding:18px}.btn{border:1px solid #d6dfec;background:white}#signal{padding:0 5px}
+@media(max-width:820px){header{flex-wrap:wrap;gap:6px;padding:9px 14px}header nav{width:100%;overflow:auto}main{padding:12px}.case{display:flex;flex-direction:column}.panel{padding:10px 14px}.shot{padding:12px}.shot img{height:320px}.photos button,button{padding:6px 9px}.tabs{gap:11px}table{font-size:11px}td,th{padding:6px 3px}h1{font-size:19px}.sheet{padding:12px}#signal{display:none}.options button{min-width:auto}h2{font-size:17px}}
+.steps{width:80%;max-width:290px;text-align:left}.step{border:1px solid #d5deef;border-radius:13px;background:#fff;padding:14px 18px;box-shadow:0 6px 16px #2b46710a}.flowline{font-size:19px;color:#7187b3;line-height:30px;text-align:center}.step b{font-size:15px}.step small{display:block;margin-top:6px;overflow-wrap:anywhere}
+</style>
+<header><div class="row"><b id="logo">Mitawa</b><strong id="title"></strong><small id="signal"></small></div><nav id="nav"></nav></header>
+<main id="app"></main><dialog id="zoom" onclick="this.close()"><img alt="放大"></dialog>
+<script>
+const data=__BOARD__, version="__VERSION__";
+const $=id=>document.getElementById(id), E=x=>String(x??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
+const ids=Object.keys(data.cases), flow=data.flow||[], names={pass:'通过',fail:'失败',warn:'待核',blocked:'受阻'}, escUrl=x=>encodeURIComponent(x);
+let active=ids[0],tab='实测结果',mode='验收',run=0,photo=0,scale=1;
+const img=x=>/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(x)?x:'';
+const tag=(s,v='')=>'<span class="pill '+(names[s]?s:'')+'">'+E(v||names[s]||'未运行')+'</span>';
+const btn=(a,k,text,on=false)=>'<button data-op="'+a+'" data-key="'+E(k)+'" class="'+(on?'sel':'')+'">'+text+'</button>';
+const changed=c=>c.hits.length+c.alerts.length;
+const timeLabel=at=>String(at||'').replace('T',' ').slice(0,19);
+const files=arr=>arr.map(x=>'<div class="mono">'+E(x)+'</div>').join('');
+const prId=l=>(l.slug||l.repo);
+const links=(r)=>new Set((r?.links||[]).flatMap(l=>l.prs.map(n=>prId(l)+'#'+n)));
+const total=()=>Object.values(data.scans).reduce((a,r)=>a+r.files.length,0);
+function choose(id){active=id;mode='验收';run=0;tab='实测结果';resetPhoto()}
+function resetPhoto(){const r=data.cases[active].history[run];photo=Math.max(0,(r?.photos?.length||1)-1)}
+function table(cols,rows){return '<table><tr>'+cols.map(c=>'<th>'+E(c)+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(v=>'<td title="'+E(v)+'">'+E(String(v).length>14&&isFinite(+v)?(+v).toFixed(6):v)+'</td>').join('')+'</tr>').join('')+'</table>'}
+function steps(c,r){
+ const stages = (r.checks || []).slice(0,5);
+ if(!stages.length)return '<small>本次运行没有截图</small>';
+ return '<div class="steps"><small>检查步骤 · 未附截图</small><div style="height:10px"></div>'+stages.map(([status,name])=>'<div class="step"><div class="row"><b>'+E(name)+'</b>'+tag(status)+'</div></div>').join('<div class="flowline">↓</div>')+'</div>'
+}
+function proof(c,r){
+ const photos=r.photos||[], pic=photos[photo], tabs=['实测结果','逻辑与证据','关联 PR','历史'];
+ let info='';
+ if(tab===tabs[0]){
+ info='<div class="row">'+tag(r.status)+'<small>'+E(timeLabel(r.at))+' · '+E(r.seconds)+' s</small></div><h2 style="margin-top:8px">'+E(r.headline)+'</h2><p class="text">'+E(r.input)+'</p>';
+ for(const [status,label,msg] of r.checks)info+='<div class="check">'+tag(status)+'<div><b>'+E(label)+'</b><p>'+E(msg)+'</p></div></div>';
+ if(r.cols)info+=table(r.cols,r.rows)
+ }else if(tab===tabs[1]){
+ info='<h3>当时的预期</h3><p>'+E(r.criteria)+'</p><h3>实际输入</h3><p>'+E(r.input)+'</p><h3>运行范围</h3><p>'+E(data.note)+'</p>';
+ if(r.peak!=null)info+='<div class="box">进程峰值 '+E(r.peak)+' MiB　数据库 '+E(r.db)+' MiB</div>';
+ if(r.stages)info+=table(['阶段','秒'],Object.entries(r.stages));
+ info+='<details><summary>原始证据 · JSON</summary><pre>'+E(JSON.stringify(r.details||{},null,2))+'</pre></details>'
+ }else if(tab===tabs[2]){
+ info='<h2>'+links(r).size+' 个关联 PR</h2><p class="text">按实测提交追溯关键代码行。关联只说明代码来源，不判定责任或线上状态。</p>';
+ for(const l of r.links){
+ const url=/^[\w.-]+\/[\w.-]+$/.test(l.slug)?'https://github.com/'+l.slug:'';
+ const src=E(l.path)+(l.line?' · L'+l.line:'');
+ info+='<div class="box"><div class="row"><b>'+E(prId(l))+'</b>'+tag('',l.source==='github'?'GitHub 查询':l.prs.length?'本地 Git':'未确认 PR')+'</div>';
+ for(const n of l.prs)info+=(url?'<a target="_blank" rel="noreferrer" href="'+url+'/pull/'+Number(n)+'">#'+Number(n)+'</a> ':'#'+Number(n));
+ info+='<span class="muted">'+E(l.commit?.slice(0,9))+' · '+E(l.at?.slice(0,10))+'</span><div class="mono">'+(url&&l.line?'<a target="_blank" rel="noreferrer" href="'+url+'/blob/'+escUrl(l.sha)+'/'+l.path.split('/').map(escUrl).join('/')+'#L'+Number(l.line)+'">'+src+'</a>':src)+'</div></div>'
+ }
+ }else{
+ info='<h2>运行历史</h2>'+c.history.map((h,i)=>'<div class="box '+(i===run?'selrow':'')+'">'+btn('run',i,tag(h.status)+' '+E(timeLabel(h.at)),i===run)+'<p>'+E(h.headline)+'</p><small>'+E(h.run)+' · '+E(h.seconds)+' s</small></div>').join('')+'<details open><summary>当前查看的实测提交</summary>'+files(Object.entries(r.versions).map(([k,v])=>k+' '+v))+'</details>'
+ }
+ return '<div class="case"><div class="shot">'+(pic?'<small>实测截图 · 点击放大</small><img data-op="zoom" alt="'+E(pic.label)+'" src="'+img(pic.src)+'"><div class="photos">'+photos.map((p,i)=>btn('photo',i,E(p.label),photo===i)).join('')+'</div>':steps(c,r))+'</div><div class="panel"><nav class="tabs">'+tabs.map(t=>btn('tab',t,t+(t==='关联 PR'?' · '+links(r).size:''),t===tab)).join('')+'</nav>'+info+'</div></div>'
+}
+function canvas(){
+ return '<div class="row"><h1>业务流程</h1><div>'+btn('minus','','－')+' '+Math.round(scale*100)+'% '+btn('plus','','＋')+btn('fit','','适应')+'</div></div><p class="text">拖动画布或缩放。蓝框节点可打开实测，其他缩略图仅供定位。</p><div id="map"><div id="track">'+flow.map((n,i)=>{
+ const items=ids.filter(k=>data.cases[k].node===i);
+ return '<div class="node '+(items.length?'hot':'')+'" '+(items.length?'data-op="case" data-key="'+E(items[0])+'"':'')+'><b>'+String(i+1).padStart(2,'0')+' '+E(n.name)+'</b>'+(n.image?'<img draggable="false" alt="" src="'+img(n.image)+'">':'')+items.map(k=>'<div>'+E(data.cases[k].name)+' '+tag(data.cases[k].history[0]?.status)+'</div>').join('')+(n.hits.length?tag('warn',n.hits.length+' 个文件变动'):items.length?'':'<small>未实测</small>')+'</div>'
+ }).join('')+'</div></div>'
+}
+function changes(){
+ return '<h1>代码变化 · '+total()+' 个文件</h1><div class="sheet"><h2>哪些结论需要复查？</h2><p>比较实测提交、跟踪分支与同版本工作树。文件命中表示可能相关。未匹配的变化保留在下方。</p>'+ids.map(k=>{const c=data.cases[k];return '<details class="box" open><summary>'+E(c.name)+'　'+tag(changed(c)?'warn':'',changed(c)?'待复测':'未发现命中')+'</summary>'+files([...c.alerts,...c.hits])+'</details>'}).join('')+flow.filter(n=>n.hits.length).map(n=>'<details class="box"><summary>'+E(n.name)+' · '+n.hits.length+' 个文件</summary>'+files(n.hits)+'</details>').join('')+'<details class="box"><summary>未归类 · '+data.unmapped.length+'</summary>'+files(data.unmapped)+'</details><h3>数据来源</h3>'+Object.entries(data.scans).map(([key,v])=>'<p class="mono">'+E(key)+' → '+E(v.ref?.slice(0,12))+' · '+v.files.length+' 文件 · GitHub '+E(v.remote)+(v.branch?'<br>'+E(v.branch)+' · '+E(v.head.slice(0,9))+' · '+E(v.latest)+' · '+(v.branch_prs?.length?'PR '+v.branch_prs.join(', '):'分支 PR 未核实'):'')+(v.dirty?.length?' · 未提交 '+v.dirty.length:'')+(v.detached?' · 当前工作树基线不同，仅比较跟踪分支':'')+(v.unknown?' · 比对不完整':'')+'</p>').join('')+'</div>'
+}
+function draw(){
+ const c=data.cases[active],r=c.history[run],n=flow[c.node];
+ $('nav').innerHTML=['验收',...(flow.length?['全局画布']:[]),'代码变化'].map(t=>btn('nav',t,t+(t==='代码变化'?' · '+total():''),t===mode)).join('');
+ $('app').innerHTML=(mode==='全局画布'?canvas():mode==='代码变化'?changes():'<div class="row"><h1>'+E(n?String(c.node+1).padStart(2,'0')+'　'+n.name:data.title)+'</h1>'+(run?btn('run',0,'查看最新实测 →'):changed(c)?btn('nav','代码变化','<span class="mark">'+(c.hits.length?c.hits.length+' 个关联文件变动 · 待复测':'验收依据待复查')+' →</span>'):'')+'</div><div class="options">'+ids.map(k=>btn('case',k,E(data.cases[k].name)+'　'+tag(data.cases[k].history[0]?.status),active===k)).join('')+'</div>'+(r?proof(c,r):'<div class="sheet">'+E(c.expect)+'</div>'))+'<footer>'+E(data.note)+'</footer>';
+ if($('map')){
+ const m=$('map');$('track').style.zoom=scale;m.scrollTop=0;
+ let drag=null;m.onpointerdown=e=>{drag=[e.clientX,m.scrollLeft,e.clientY,m.scrollTop]};m.onpointermove=e=>{if(drag&&e.buttons===1){m.scrollLeft=drag[1]+drag[0]-e.clientX;m.scrollTop=drag[3]+drag[2]-e.clientY}};m.onpointerup=()=>drag=null;
+ }
+}
+document.onclick=e=>{
+ const b=e.target.closest('[data-op]');if(!b)return;
+ const {op,key}=b.dataset;
+ if(op==='case')choose(key);
+ if(op==='nav'){mode=key;if(mode==='全局画布')scale=Math.min(1,Math.max(.45,($('app').clientWidth-50)/(flow.length*197+28)))}
+ if(op==='tab')tab=key;
+ if(op==='photo')photo=+key;
+ if(op==='run'){run=+key;resetPhoto();tab='实测结果'}
+ if(op==='zoom'){$('zoom').querySelector('img').src=b.src;$('zoom').showModal();return}
+ if(op==='plus'||op==='minus')scale=Math.min(2,Math.max(.3,scale+(op==='plus'?.1:-.1)));
+ if(op==='fit')scale=Math.max(.2,Math.min(1,$('map').clientWidth/(flow.length*197+28)));
+ draw()
+};
+$('title').textContent=data.title;document.title='Mitawa · '+data.title;
+choose(active);
+if(location.protocol==='http:')try{
+ const key='nav:'+data.title,old=JSON.parse(sessionStorage.getItem(key));
+ sessionStorage.removeItem(key);
+ if(old&&ids.includes(old.active)){choose(old.active);mode=old.mode;tab=old.tab;scale=old.scale}
+}catch{}
+draw();
+$('signal').textContent='离线快照';
+if(location.protocol==='http:'){
+ $('signal').textContent='本地同步';
+ setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});const v=await r.text();if(!r.ok||v==='error')throw Error();if(v!==version){try{sessionStorage.setItem('nav:'+data.title,JSON.stringify({active,mode,tab,scale}))}catch{}location.reload();}else $('signal').textContent='本地同步'}catch{$('signal').textContent='同步中断'}},2200)
+}
+</script></html>

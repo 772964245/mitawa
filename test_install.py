@@ -1,0 +1,30 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import install
+
+
+class InstallTests(unittest.TestCase):
+    def test_isolated_install_and_demo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            target = install.install(home)
+            self.assertEqual(target, home / ".agents" / "skills" / install.NAME)
+            self.assertIn(f"name: {install.NAME}\n", (target / "SKILL.md").read_text())
+            self.assertIn("allow_implicit_invocation: false", (target / "agents/openai.yaml").read_text())
+            self.assertEqual({p.relative_to(target).as_posix() for p in target.rglob("*")
+                              if p.is_file()}, set(install.FILES))
+            with self.assertRaises(FileExistsError):
+                install.install(home)
+            out = subprocess.check_output(
+                [sys.executable, "-B", str(target / "demo.py")], cwd=home, text=True,
+                env={**os.environ, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp})
+            html = Path(out.strip())
+            self.assertTrue(html.is_file())
+            summary = json.loads(html.with_name("summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["cases"]["read"]["status"], "fail")
