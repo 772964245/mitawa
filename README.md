@@ -177,6 +177,36 @@ The original indexed flow still works. For a branching canvas, use the example i
 - Record decisions in project-level `events` with `node`, ISO `at`, `title`, `before` and `after`. These entries are explicit. Run history is recorded separately.
 - A page pass covers only its linked cases. Warning checks, missing runs and stale results prevent an all-pass state. In the summary, `current_status` describes current evidence and `status` preserves the last reported verdict. Logic changes on the page require revalidation. Moving a node does not.
 
+### Project switcher and pre-development review
+
+Use the local viewer for decisions. Ask Codex to prepare a draft with `$mitawa` before implementing a feature. For example, ask it to propose private article notes, show the user journey and failure cases, then wait. Keep small copy edits in chat.
+
+Register only trusted, already configured directories. Each has an independent SQLite identity. Run the second command only if the home viewer is not already running.
+
+```sh
+python3 -B board.py "/home-board" register --directory "/other-board"
+python3 -B board.py "/home-board" serve
+```
+
+Use the top-left switcher, expand a module and search for a step. Search results show full paths. Web is the initial preview. Switching to H5 preserves the selected workflow. Images keep their proportions. An absent preview stays absent. Each project remembers its own selection and layouts. A copied database retains the original ID, so it cannot impersonate a second project.
+
+Open a requirement and choose **版本与方案**. Preview editions without changing the decision. **确认按此版开发** selects the scope for implementation. Return to Codex and ask it to continue. No model is polling in the background. Further edits stay in the same edition unless the user chooses **另存为新版本**. Changes to agreed behaviour need a fresh decision for affected cases. **移入回收站** pauses the whole requirement and retains its records. Restore requires review. The sidebar separates planning and implementation from verification and current passes. A static HTML export cannot submit decisions.
+
+#### Adapter contract
+
+Set `review=True` on a new page. Optional page fields include `module`, `policy` (shared rules), `decisions`, `document` and `source`. Put step rules in logic descriptions and reference those steps in cases. Use `previews` keyed by `web` and `h5` with `src` (image data URL) and `label`. Use a separate stable case ID per required platform and set `platform` on the case. Keep the existing IDs in `storage.project(db)`. Existing pages retain their original evidence workflow.
+
+```python
+state = board.brief(board.collect(root))["reviews"][page_id]
+ticket = state["ticket"]
+if (state["trashed"] or state["selected"] != ticket["editionId"]
+        or case_id in state["pending"] or state["removed"]):
+    raise ValueError("Check the selected scope first")
+workflow.change(root, dict(ticket, action="building", keys=[case_id]))
+```
+
+Read a fresh summary after each decision or progress update. Use `ready` after implementation. Capture the ticket **before** testing and include it as `report["ticket"]` when calling `board.record`. The `progress` CLI accepts the same flat ticket plus action and keys on stdin. For same-edition edits pass `tickets={page_id: ticket}` to configure or include `_tickets` in the CLI payload. Stale or mismatched tickets are rejected. The browser changes decisions only. It cannot stop an external process already running. A trusted adapter must check current authority before work and at write-back.
+
 ### User layouts
 
 The viewer stores positions and viewport center/zoom separately for the product overview, system overview and each nested logic graph. Dragging a node saves the surrounding arrangement. A new node yields to existing positions. Keep IDs stable across edits, renames and reordering. Never reuse IDs for unrelated elements. Recompute case indices after reordering. When IDs are omitted the configurator can reuse unique page names, but cannot infer a rename. Reset affects only the current level. A stale browser cannot overwrite another tab's saved arrangement. Layout saves do not change project revisions or evidence.
@@ -226,7 +256,7 @@ divergent comparisons require review. Local refs are never fetched or changed.
 ## Boundaries
 
 Trust the supplied paths and adapter. The loopback server is meant for a
-single-user machine. It serves the dashboard, version and an in-memory board response. The only write endpoint is a same-origin POST to `/layout`.
+single-user machine. It serves the dashboard, version and an in-memory board response. Same-origin POST routes save layout, navigation and review decisions. The browser cannot supply a repository path, run code or submit test reports.
 Reports, browser captures, commit metadata and filenames can contain private
 information. Do not publish them. No cloud sync, production credentials,
 automatic releases or user data are required.

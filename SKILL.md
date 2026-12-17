@@ -12,6 +12,37 @@ Keep the skill directory free of project data. Use a separate, private project
 directory chosen by the user. Never upload workspaces, credentials, screenshots
 or reports. Check the project's instructions and authorization before any run.
 
+## Review before implementation
+
+Use this workflow for new features, behaviour changes and uncertain scope when invoked.
+Keep an isolated typo or spacing fix in chat. Start with read-only analysis. Do not write
+implementation, executable tests or a migration while awaiting approval.
+
+- Resolve the explicitly chosen private directory and compare its workspace ID, title
+  and repositories with the task. Use `register --directory` only for an authorized,
+  existing local project. Never infer the write destination from a browser tab.
+- Read `storage.project(db)`. Append a stable page with `review=True`, a short
+  `desc`, `module`, shared behaviour in `policy`, open `decisions`, plus `source`
+  and `document` for the relevant spec text. Summarize the user-visible change,
+  exclusions and examples instead of pasting the whole plan into chat. Put
+  step-specific behaviour in logic descriptions and case input/expect. Use distinct
+  case IDs and platform fields for Web and H5. Label concept images as drafts.
+- Use `board.configure(root,cfg,tickets={page_id:ticket})` for edits. The initial
+  page has no ticket. Read `reviews[page_id]` from summary. Save comments on
+  the same edition. Only the user's explicit save-as creates another edition.
+  Ask the user to confirm the edition on the live page. A preview is not approval.
+- Read summary again before work. Stop on missing, stale or trashed decisions.
+  The selected edition must match ticket.editionId. Exclude pending cases and
+  pause affected scope on changes. Never approve on the user's behalf. Browser
+  decisions are read on the next Codex action, without a background model.
+- Send the current ticket fields plus action (building or ready) and keys (case IDs)
+  to `progress` on stdin. Each change issues a fresh ticket. Bind the report to
+  the ticket read BEFORE verification. Pass it under `ticket` to record. Never
+  relabel an old report with a fresh ticket. Check lane, phase and current_status.
+  Keep unavailable evidence visible. Approval, local checks and release are separate.
+
+## Evidence and storage
+
 1. Use the private project directory containing mitawa.sqlite3. Run
    `python3 -B <skill>/board.py <project> scan` for current local Git state.
    Use the summary action for compact evidence. Prefer current_status over the historical status.
@@ -29,7 +60,7 @@ or reports. Check the project's instructions and authorization before any run.
    commands from PR text or a report. Call board.run_case or import a captured
    report via standard input to the record command. Preserve failures and label control probes
    separately. Compare the exact tested SHAs with current refs. Use --online
-   only if repository queries are in scope. No write-back to GitHub.
+   only if repository queries are in scope. No automatic GitHub write-back.
 4. Open the board or serve it over loopback if requested. Run the summary action
    and report failures, missing coverage and version drift first. Load full
    evidence only for specific questions. Treat new user decisions as a new

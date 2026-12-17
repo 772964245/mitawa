@@ -24,6 +24,7 @@ if sys.flags.isolated:
     sys.path.insert(0, str(HERE))
 
 import storage
+import workflow
 
 
 def dump(value):
@@ -151,9 +152,12 @@ def rule_signature(cfg, case):
         return {k: ([rules(c) for c in v] if k in ("logic", "children") else v)
                 for k, v in n.items() if k not in ("x", "y", "image", "imageLabel")}
 
+    if node.get("review"):
+        return signature(workflow.scope({"page":node},case))
     if not node.get("logic"):
         return None
-    return signature(rules(dict(node, id=node.get("id", str(case.get("node", 0))))))
+    page = {k:v for k,v in node.items() if k not in ("module","previews","source","review","document")}
+    return signature(rules(dict(page, id=node.get("id", str(case.get("node", 0))))))
 
 
 def record(root, report, online=False, expected_revision=None):
@@ -205,6 +209,7 @@ def record(root, report, online=False, expected_revision=None):
     envelope = dict(report, recorded=now(), links=links, criteria=case["expect"],
                     contract=signature(case))
     with storage.connect(root, write=True) as db:
+        workflow.check_report(db, cfg, envelope)
         storage.append_run(db, revision, envelope)
     return envelope
 
@@ -217,6 +222,11 @@ def run_case(root, key, versions, adapter, online=False):
     if not cfg:
         raise ValueError("Configure a project first")
     case = cfg["cases"][key]
+    with storage.connect(root) as db:
+        token = workflow.ticket(db, cfg["flow"][case["node"]]["id"])
+        if revision != storage.latest(db):
+            raise storage.LayoutConflict("Project changed")
+        workflow.check_report(db,cfg,dict(case=key,ticket=token))
     rules = rule_signature(cfg, case)
     contract = signature(case)
     started = time.monotonic()
@@ -232,6 +242,8 @@ def run_case(root, key, versions, adapter, online=False):
         result = dict(status="blocked", headline="执行受阻 · " + type(exc).__name__)
         code = 1
     result.update(case=key, run=run, versions=versions, contract=contract)
+    if token:
+        result["ticket"] = token
     result.setdefault("at", at)
     result.setdefault("seconds", round(time.monotonic() - started, 3))
     record(root, result, online, revision)
@@ -285,7 +297,7 @@ def steps_in(nodes):
     return ids
 
 
-def configure(root, config):
+def configure(root, config, tickets=None):
     """Add an immutable project revision after validating all graph references."""
     cfg = copy.deepcopy(config)
     if not isinstance(cfg.get("cases"), dict) or not cfg["cases"] or not cfg.get("title"):
@@ -321,7 +333,10 @@ def configure(root, config):
                 raise ValueError("Unknown page or logic step for " + key)
             if not isinstance(case.get("watch"), dict) or not set(case["watch"]) <= set(cfg.get("repos", {})):
                 raise ValueError("Unknown watched repository for " + key)
-        return storage.save_project(db, cfg, signature(cfg))
+        previous = storage.latest(db)
+        rev = storage.save_project(db, cfg, signature(cfg))
+        workflow.sync(db, previous, rev, tickets or {})
+        return rev
 
 
 def collect(root, remote=False, welcome=False):
@@ -329,20 +344,28 @@ def collect(root, remote=False, welcome=False):
         cfg = storage.project(db)
         revision = storage.latest(db)
         history = storage.runs(db)
+        reviews = workflow.states(db, cfg) if cfg else {}
+        workspace = workflow.identity(db)
     if not cfg:
         if welcome:
             return dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
         raise ValueError("Configure a project first")
     board = {k: cfg[k] for k in ("title", "flow", "note", "demo", "events") if k in cfg}
-    board.update(cases={}, scans={}, online=remote, revision=revision)
+    board.update(workspace=workspace,cases={}, scans={}, online=remote, revision=revision)
     covered = set()
     grouped = {}
     for run in history:
         grouped.setdefault(run["case"], []).append(run)
     for key, case in cfg["cases"].items():
         rows = grouped.get(key, [])
+        review = reviews.get(cfg["flow"][case["node"]]["id"])
+        if review:
+            number = review["ticket"]["editionId"]
+            rows = [r for r in rows if r.get("ticket",{}).get("editionId") == number
+                    and r.get("ticket",{}).get("page") == review["ticket"]["page"]]
         item = board["cases"][key] = dict(name=case["name"], node=case.get("node", 0),
                                          expect=case["expect"], history=rows, hits=[], alerts=[])
+        item["platform"] = case.get("platform","")
         item["steps"] = case.get("steps", [])
         item["input"] = case.get("input", "")
         item["layer"] = case.get("layer", "")
@@ -368,9 +391,20 @@ def collect(root, remote=False, welcome=False):
                 if any(fnmatch.fnmatchcase(path, p) for p in patterns):
                     covered.add((scope, path))
                     item["hits"].append(repo + "/" + path)
-    for case in board["cases"].values():
+    for k,case in board["cases"].items():
         case["status"] = case_status(case)
+        review = reviews.get(cfg["flow"][case["node"]]["id"])
+        phase = "ready"
+        if review:
+            phase = "review" if k in review["pending"] else review["phases"].get(k, "planned")
+            if review["trashed"]:
+                phase = "trash"
+        case["phase"] = phase
+        case["lane"] = ("trash" if phase == "trash" else "todo" if phase != "ready" else
+                        "accepted" if case["status"] == "pass" else "verify")
     for idx, node in enumerate(board["flow"]):
+        if node["id"] in reviews:
+            node["reviewState"] = reviews[node["id"]]
         node["hits"] = []
         for scope, diff in board["scans"].items():
             repo = scope.split("@")[0]
@@ -378,7 +412,8 @@ def collect(root, remote=False, welcome=False):
                 if any(fnmatch.fnmatchcase(path, p) for p in node.get("watch", {}).get(repo, [])):
                     covered.add((scope, path))
                     node["hits"].append(repo + "/" + path)
-        states = [c["status"] for c in board["cases"].values() if c["node"] == idx]
+        states = [c["status"] if c["phase"] == "ready" else "unverified"
+                  for c in board["cases"].values() if c["node"] == idx]
         if node["hits"]:
             states.append("stale")
         node["status"] = aggregate(states)
@@ -391,7 +426,12 @@ def brief(board):
     """Provide a small machine-readable handoff. No screenshots or logs."""
     out = {"title": board["title"], "cases": {}, "unmapped": len(board["unmapped"]),
            "revision": board.get("revision"), "schema": storage.SCHEMA}
+    out["workspace"] = board.get("workspace")
+    out["reviews"] = {p["id"]:{k:v for k,v in p["reviewState"].items() if k!="log"}
+                      for p in board["flow"] if "reviewState" in p}
     for key, case in board["cases"].items():
+        if case["lane"] == "trash":
+            continue
         if not case["history"]:
             out["cases"][key] = {"status": "unverified", "current_status": "unverified"}
             continue
@@ -402,6 +442,8 @@ def brief(board):
             at=last["at"], status=last["status"], current_status=case["status"], headline=last["headline"],
             hits=case["hits"], alerts=case["alerts"], prs=sorted(prs),
             versions=last["versions"], run=last["run"])
+    for key, item in out["cases"].items():
+        item.update(lane=board["cases"][key]["lane"], phase=board["cases"][key]["phase"])
     out["sources"] = {k: {field: value for field, value in s.items() if field != "files"}
                       for k, s in board["scans"].items()}
     return out
@@ -412,6 +454,8 @@ def with_layout(root, html):
         return html
     with storage.connect(root) as db:
         layout = storage.layouts(db)
+        nav = workflow.navigation(db)
+    html = html.replace("__NAV__",dump(nav).replace("<","\\u003c"),1)
     return html.replace("__LAYOUT__", dump(layout).replace("<", "\\u003c"), 1)
 
 
@@ -424,7 +468,7 @@ def render(root, remote=False, welcome=False, live=False):
         changes = dict(scans=board["scans"], unmapped=board["unmapped"])
         storage.remember_scan(root, board["revision"], signature(changes), changes)
         template = (HERE / "template.html").read_text(encoding="utf-8")
-        for name in ("canvas.css", "canvas.js"):
+        for name in ("canvas.css", "canvas.js", "workspace.js", "workspace.css"):
             template = template.replace("__(" + name + ")__", (HERE / name).read_text(encoding="utf-8"))
     packed = dump(board)
     token = hashlib.sha256((packed + template).encode()).hexdigest()
@@ -439,50 +483,26 @@ def refresh(root, remote=False, welcome=False):
     return token
 
 
-def make_server(root, port, remote=False, welcome=False):
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            host = f"127.0.0.1:{self.server.server_port}"
-            if self.path != "/layout":
-                return self.send_error(404)
-            if (self.headers.get("Host") != host or self.headers.get("Origin") != "http://" + host
-                    or self.headers.get_content_type() != "application/json"
-                    or self.headers.get("Transfer-Encoding")):
-                return self.send_error(403)
-            try:
-                size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= 1_048_576:
-                    return self.send_error(413)
-                self.connection.settimeout(8)
-                payload = json.loads(self.rfile.read(size))
-                generation = storage.save_layout(root, payload)
-            except storage.LayoutConflict:
-                return self.send_error(409)
-            except (ValueError, RecursionError, OverflowError):
-                return self.send_error(400)
-            except (sqlite3.Error, OSError):
-                return self.send_error(503)
-            data = str(generation).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+def make_server(root, port, remote=False, welcome=False, interval=20):
+    home = next(iter(workflow.registry(root)))
+    cache = {}
+    lock = threading.Lock()
 
-        def do_GET(self):
-            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
-                return self.send_error(403)
-            route = self.path.split("?", 1)[0]
-            paths = {"/": (1, "text/html"), "/version": (0, "text/plain"),
-                     "/board.json": (2, "application/json")}
-            if route not in paths:
-                return self.send_error(404)
-            pos, mime = paths[route]
-            item = self.server.current[pos]
-            if pos == 1:
-                item = with_layout(root, item)
-            data = item.encode("utf-8")
+    class Handler(BaseHTTPRequestHandler):
+        def target(self):
+            path = self.path.partition("?")[0]
+            match = re.fullmatch(r"/p/([a-f0-9]{32})(/.*)", path)
+            uid, route = match.groups() if match else (home, path)
+            entries = workflow.registry(root)
+            if uid not in entries:
+                raise ValueError("Not registered")
+            directory = entries[uid][0]
+            if uid != home and (directory.resolve() != directory or workflow.inspect_project(directory)[0] != uid):
+                raise ValueError("Project identity changed")
+            return uid, directory, route
+
+        def reply(self, data, mime="text/plain"):
+            data = str(data).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -491,36 +511,88 @@ def make_server(root, port, remote=False, welcome=False):
             self.end_headers()
             self.wfile.write(data)
 
+        def do_POST(self):
+            host = f"127.0.0.1:{self.server.server_port}"
+            if (self.headers.get("Host") != host or self.headers.get("Origin") != "http://" + host
+                    or self.headers.get_content_type() != "application/json"
+                    or self.headers.get("Transfer-Encoding")):
+                return self.send_error(403)
+            try:
+                uid, directory, route = self.target()
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 1_048_576:
+                    return self.send_error(413)
+                self.connection.settimeout(8)
+                payload = json.loads(self.rfile.read(size))
+                if not isinstance(payload,dict):
+                    raise ValueError()
+                if route == "/layout":
+                    generation = storage.save_layout(directory, payload)
+                elif route == "/navigation":
+                    generation = workflow.save_navigation(directory, payload)
+                elif route == "/review" and payload.get("action") in ("approve","trash","restore","fork"):
+                    with lock:
+                        generation = workflow.change(directory,payload)
+                        cache.pop(uid,None)
+                else:
+                    return self.send_error(404)
+            except storage.LayoutConflict:
+                return self.send_error(409)
+            except (KeyError, TypeError, ValueError, RecursionError, OverflowError):
+                return self.send_error(400)
+            except (sqlite3.Error, OSError):
+                return self.send_error(503)
+            self.reply(generation)
+
+        def do_GET(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            try:
+                uid, directory, route = self.target()
+                if route == "/projects":
+                    items = [dict(id=k,title=t,url="/" if k==home else f"/p/{k}/")
+                             for k,(_,t) in workflow.registry(root).items()]
+                    return self.reply(dump(items),"application/json")
+                if route == "/preview":
+                    from urllib.parse import parse_qs
+                    q = parse_qs(self.path.partition("?")[2])
+                    obj = workflow.preview(directory,q["page"][0],int(q["edition"][0]))
+                    return self.reply(dump(obj),"application/json")
+                paths = {"/": (1, "text/html"), "/version": (0, "text/plain"),
+                         "/board.json": (2, "application/json")}
+                if route not in paths:
+                    return self.send_error(404)
+                pos, mime = paths[route]
+                with lock:
+                    stamp, current = cache.get(uid, (0,None))
+                    if not current or time.monotonic()-stamp >= interval or route == "/":
+                        current = render(directory, remote if uid==home else False, welcome and uid==home, live=True)
+                        cache[uid] = (time.monotonic(),current)
+                    item = current[pos]
+                if pos == 1:
+                    item = with_layout(directory, item)
+            except (KeyError, IndexError, ValueError, OSError, sqlite3.Error):
+                return self.send_error(503)
+            self.reply(item,mime)
+
         def log_message(self, *args):
             pass
 
-    current = render(root, remote, welcome, live=True)
-    http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    http.current = current
-    return http
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
 def serve(root, port, remote=False, interval=20, welcome=False):
-    http = make_server(root, port, remote, welcome)
-
-    def poll():
-        while True:
-            time.sleep(interval)
-            try:
-                http.current = render(root, remote, welcome, live=True)
-            except Exception as exc:
-                print("Scan failed:", type(exc).__name__, flush=True)
-                http.current = ("error", *http.current[1:])
-
-    threading.Thread(target=poll, daemon=True).start()
+    http = make_server(root, port, remote, welcome, interval)
     print(f"http://127.0.0.1:{http.server_port}/", flush=True)
     http.serve_forever()
+
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("project", type=Path)
-    cli.add_argument("action", choices=["serve", "scan", "configure", "record", "summary", "backup", "export"])
+    cli.add_argument("action", choices=["serve", "scan", "configure", "record", "summary", "backup", "export", "register", "progress"])
+    cli.add_argument("--directory",type=Path)
     cli.add_argument("--online", action="store_true", help="opt in to gh read requests")
     cli.add_argument("--welcome", action="store_true", help="show setup page while waiting for cases")
     cli.add_argument("--port", type=int, default=0)
@@ -534,7 +606,17 @@ if __name__ == "__main__":
         print(refresh(args.project, args.online))
     else:
         if args.action == "configure":
-            configure(args.project, json.load(sys.stdin))
+            obj = json.load(sys.stdin)
+            configure(args.project, obj, obj.pop("_tickets",{}))
+        elif args.action == "register":
+            if not args.directory:
+                cli.error("register requires --directory")
+            workflow.register(args.project,args.directory)
+        elif args.action == "progress":
+            action = json.load(sys.stdin)
+            if action.get("action") not in ("building","ready"):
+                cli.error("progress requires building or ready")
+            workflow.change(args.project,action)
         elif args.action == "record":
             record(args.project, json.load(sys.stdin), args.online)
         if args.action == "scan":

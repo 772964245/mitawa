@@ -103,6 +103,28 @@ def screen(i):
     return "data:image/svg+xml;base64," + b64encode((s + "</svg>").encode()).decode()
 
 
+def desktop(i, title):
+    """Synthetic wide companion screens for the same reading flow."""
+    banner = ["本周推荐", "文章详情", "已保存的文章", "离线阅读"][i]
+    pieces = [f'<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" '
+              'viewBox="0 0 720 450" font-family="sans-serif">', artwork(),
+              '<rect width="720" height="450" fill="#fffefb"/>',
+              '<rect width="145" height="450" fill="#edf4ef"/>',
+              '<text x="26" y="48" font-weight="700" fill="#174638" font-size="21">拾页</text>',
+              f'<text x="177" y="55" font-weight="650" fill="#203936" font-size="23">{banner}</text>']
+    for idx, item in enumerate(("发现", "文章", "我的收藏", "离线阅读")):
+        color = "#146a56" if idx == i else "#748680"
+        pieces.append(f'<text x="26" y="{106+idx*40}" fill="{color}" font-size="15">{item}</text>')
+    for idx, (art, name) in enumerate((("fuji","在山与湖之间"),("coast","沿着海岸走"),("wood","森林散步"))):
+        y = 82 + idx*115
+        label = ["阅读文章","收藏","已下载","打开"][i]
+        pieces.extend([f'<use href="#{art}" transform="translate(177,{y}) scale(.74)"/>',
+                       f'<text x="354" y="{y+38}" font-size="18" fill="#21473c">{name}</text>',
+                       f'<text x="354" y="{y+70}" font-size="14" fill="#779184">{title} · 阅读清单</text>',
+                       f'<text x="610" y="{y+50}" font-size="14" fill="#146a56">{label}</text>'])
+    return "data:image/svg+xml;base64," + b64encode(("".join(pieces)+"</svg>").encode()).decode()
+
+
 def step(key, name, desc, x, y, *edges, kind="action", children=None):
     return dict(id=key, name=name, desc=desc, x=x, y=y, next=list(edges), kind=kind, children=children or [])
 
@@ -151,7 +173,8 @@ def example(root):
     for i, (key, name, desc, x, y, edges, logic) in enumerate(pages):
         node = dict(id=key, name=name, desc=desc, x=x, y=y, next=list(edges), logic=logic)
         if i < 4:
-            node.update(image=screen(i), imageLabel="设计示意")
+            node.update(previews={"web":dict(src=desktop(i,name), label="设计示意"),
+                                  "h5":dict(src=screen(i), label="设计示意")})
         flow.append(node)
     specs = [
         ("browse", 0, "打开推荐文章", "list open", "点击推荐列表第一篇文章。", "进入《在山与湖之间》。", "标题和文章 ID 均匹配。"),
