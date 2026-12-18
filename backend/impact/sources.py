@@ -53,6 +53,12 @@ def trace(repo, rev, anchor, online=False):
     return link
 
 
+def worktree_id(scan):
+    """Bind local evidence to the exact checkout, staged changes and file contents."""
+    if scan.get("dirty"):
+        return signature([scan["head"], scan["index"], scan["worktree"]])
+
+
 def changed(repo, base, remote=False):
     """Compare the exact tested tree with local ref, optional checkout and GitHub."""
     result = {"base": base, "files": [], "remote": "未查询"}
@@ -86,6 +92,7 @@ def changed(repo, base, remote=False):
                     result["index"] = signature(git(repo, "diff", "--cached", "--raw",
                                                     "--no-abbrev", "--no-ext-diff", "HEAD"))
                     result["worktree"] = selection.dirty_digest(repo, result["dirty"])
+                    result["fileDigests"] = {p: selection.dirty_digest(repo, [p]) for p in result["dirty"]}
                 paths.update(dirty)
         if remote and repo.get("github"):
             result["remote"] = "查询失败"

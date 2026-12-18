@@ -12,7 +12,8 @@
 #tree,#matches{overflow:auto;flex:1;scrollbar-width:thin}
 #tree .root{font-weight:650}
 .signal{width:8px;height:8px;border-radius:50%;margin:0 6px;background:#416bf5}
-.signal.impact{background:#8060c8}.status.impact{--tone:#6842aa;--bg:#f1ebff}
+.status.retained{--tone:#33657b;--bg:#e8f3f8}
+.status.manual{--tone:#206555;--bg:#e1f4ef}
 .signal.verify{background:#e3972f}.signal.accepted{background:#178366}
 .twig{display:flex;align-items:center;min-width:0;border-radius:8px}
 .twig.here{background:var(--tint);color:#244dca}

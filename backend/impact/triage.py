@@ -130,7 +130,6 @@ def apply(board, cfg):
         case["triage"] = action
         result[action].append(key)
         if action == "retest":
-            case["lane"] = "verify"
             selected.add(key)
             deferred.discard(key)
     plan.update(triage=result, selected=sorted(selected), deferred=sorted(deferred))

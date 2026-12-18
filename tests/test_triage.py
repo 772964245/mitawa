@@ -44,7 +44,7 @@ class TriageTests(unittest.TestCase):
         self.assertEqual(p["triage"]["reuse"], ["b"])
         self.assertEqual(p["sample"], ["b"])
         self.assertIn("entry", str(p["items"]["b"]["proof"]))
-        self.assertEqual(self.env.data()["cases"]["b"]["status"], "stale")
+        self.assertEqual(self.env.data()["cases"]["b"]["status"], "retained")
         self.assertEqual(board.plan(self.env.root, targets={"app": self.head})["selected"], ["a","b"])
         self.edit("first\nchanged\nsecond\nchanged\nend\n")
         self.assertEqual(board.plan(self.env.root)["selected"], ["a","b"])
@@ -124,6 +124,8 @@ class TriageTests(unittest.TestCase):
         self.result("b", self.base)
         b = env.data()
         self.assertEqual(b["cases"]["b"]["lane"], "verify")
+        self.assertEqual(b["cases"]["b"]["status"], "partial")
+        self.assertIn("b", b["selection"]["selected"])
         self.assertNotIn("b", b["selection"]["triage"]["reuse"])
         self.result("b", self.base, "fail")
         b = env.data()
@@ -144,7 +146,7 @@ class TriageTests(unittest.TestCase):
         self.assertEqual(env.data()["cases"]["a"]["lane"], "accepted")
         self.assertEqual(env.data()["cases"]["b"]["lane"], "verify")
         board.retest(env.root, self.request(""))
-        self.assertEqual(env.data()["cases"]["b"]["lane"], "impact")
+        self.assertEqual(env.data()["cases"]["b"]["lane"], "accepted")
 
     def request(self, scope):
         p = board.plan(self.env.root)

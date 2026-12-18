@@ -62,15 +62,24 @@ implementation, executable tests or a migration while awaiting approval.
    unknowns, sample proposed reuse, and widen after a missed failure. Do not run
    every expensive check on every PR. Keep normal CI and independent calibration.
 
-Use plan.selected as the daily queue. Include active manual requests, flag
+Use plan.selected to schedule tests. Never present it as a user acceptance queue. Include active manual requests, flag
 stale requests and report uncovered changes separately. Do not trigger full
 acceptance per PR. A live manual scope queues checks without executing them.
 Keep each project's impact.ignore, direct, edges and risk policy independent.
 Use trusted, reviewed paths only. Never copy another project's policy, infer
 a blanket documentation exclusion or let checkout files silence checks.
-Treat lane `impact` as a shared-file candidate needing investigation. It still
-has stale evidence. Inspect changed paths by flow and run affected cases.
-Never promote it to passed just because no direct dependency was registered.
+Read summary.reaccept for failed tests and changed acceptance criteria.
+Handle summary.regression and regression_unmapped as developer work. Preserve
+retained cases with their original evidence. Ask the user only for decisions,
+new requirements and unresolved failures. Verify every required step before
+binding trusted test IDs via impact.tests and board.test_scope. Recheck changed
+contracts. Use board.run_regression for mapped tests, board.run_case or
+board.record for other checks. For an explicitly requested Mitawa self-test,
+run the repository ci.py with --browser "$CHROME" --regression "$PROJECT"
+--workspace "$WORKSPACE_ID" after verifying the project and checkout. Do not treat
+a CI success as proof for every case. Preserve manual decisions across code
+changes. A missing automated check stays visible even after manual acceptance.
+Check the original run and worktree fingerprint when a local result is used.
 
 ## Evidence triage
 

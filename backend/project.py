@@ -88,3 +88,10 @@ def configure(root, config, tickets=None):
         rev = storage.save_project(db, cfg, signature(cfg))
         workflow.sync(db, previous, rev, tickets or {})
         return rev
+
+
+def test_scope(cfg, key):
+    """Pin reviewed test IDs to this case, its platform, rules and specification."""
+    case = dict({"node": 0}, **cfg["cases"][key])
+    page = cfg["flow"][case["node"]]
+    return signature([key, case, page["id"], rule_signature(cfg, case), page.get("document")])

@@ -1,7 +1,7 @@
 // The selection is advisory. Opening it must never accept a case or select an edition.
 const planLabels={must:"必测",related:"关联回归",candidate:"候选复测",expand:"扩大验证",
   routine:"常规检查",reuse:"沿用建议",blocked:"受阻",todo:"待推进"};
-$("lanes").insertAdjacentHTML("afterend",btn("selection","",icon("tests")+"增量验收"+icon("right"),"查看选测理由与历史对照","planLink"));
+$("lanes").insertAdjacentHTML("afterend",btn("selection","",icon("tests")+"开发回归"+icon("right"),"查看选测理由与历史对照","planLink"));
 function scopeControls(p){
   const manual=p.manual;
   const count=id=>Object.values(p.items).filter(r=>r.phase==="ready"&&(id==="*"||r.page===id)).length;
@@ -36,6 +36,7 @@ function showPlan(saved=false){
   const list=(name,keys)=>field(name,namesOf(keys));
   const stats=(value,label)=>'<div><strong>'+value+'</strong><span>'+label+'</span></div>';
   const total=p.selected.length;
+  const retained=new Set(saved?[]:cases.filter(([,c])=>c.status==="retained").map(([k])=>k));
   const queued=new Set(p.selected), deferred=new Set(p.deferred||[]);
   const pending=new Set(p.manual?.stale?[]:p.manual?.pending||[]);
   const tag=(k,r)=>pending.has(k)?"手动复测":r.triage?triageLabels[r.triage]:deferred.has(k)?"待核":planLabels[r.action];
@@ -49,19 +50,19 @@ function showPlan(saved=false){
     '<p>对照中检出 '+diff.failures.length+' 条失败。缺少失败样本时不能推断漏测率为零。</p></div></details>':"";
   const groups=Object.entries(planLabels).filter(([id])=>p.counts[id]).map(([id,text])=>
     btn("planFilter",id,esc(text)+" "+p.counts[id])).join("");
-  dialog("增量验收",'<nav class="planTabs">'+tabs+'</nav><p class="note">'+
+  dialog("开发回归",'<nav class="planTabs">'+tabs+'</nav><p class="note">'+
     esc([p.label||"本地选测建议","R"+p.revision,p.assisted?"含 Codex 建议":"本地规则",p.at&&date(p.at)].filter(Boolean).join(" · "))+
     '</p>'+(stale?'<p class="caution">快照已变化，请重新评估。此清单仅供追溯。</p>':"")+
-    '<div class="planStats">'+stats(total,"专项复测")+stats(saved?p.counts.reuse||0:[...deferred].filter(k=>!queued.has(k)).length,saved?"建议沿用":"暂不复测")+
+    '<div class="planStats">'+stats(total,"选中测试")+stats(saved?p.counts.reuse||0:[...deferred].filter(k=>!queued.has(k)).length,saved?"建议沿用":"暂不复测")+
     stats(p.counts.blocked||0,"受阻")+stats(p.unknown.length,"未归类")+'</div>'+
-    (saved?"":scopeControls(p))+triageView(p)+
-    '<p class="note">'+(saved?"此清单保留生成时的选测范围。":p.triage?"Codex 处理补测和抽查，沿用不生成新通过记录。":"仅共享文件命中时先核对影响，未归类文件单列。")+
+    (saved?"":'<p class="note">沿用验收保留上次实测证据。由 Codex 补测，无需逐项重新验收。</p>'+scopeControls(p))+triageView(p)+
+    '<p class="note">'+(saved?"此清单保留生成时的选测范围。":p.triage?"选测清单供 Codex 跑测试。测试失败或标准改变才需重新验收。":"文件命中用于选测，不会直接要求重新验收。")+
     (p.ignored?.length?"已按项目规则过滤 "+p.ignored.length+" 个文件，显式依赖仍生效。":"")+
     (p.remote?"已请求远端比对，查看各仓库结果。":"未查询远端。")+'</p>'+
     (p.ignored?.length?'<details><summary>查看忽略路径</summary>'+field("已过滤普通匹配",p.ignored.join("、"))+'</details>':"")+
     (p.unknown.length?field("未归类 · 先核对影响",p.unknown.join("、")):"")+
     (p.sample.length?list("建议抽查",p.sample):"")+comparison+
-    '<div class="planGroups">'+btn("planFilter","selected","本次复测 "+total)+btn("planFilter","","全部 "+rows.length)+groups+'</div>'+
+    '<div class="planGroups">'+btn("planFilter","selected","选中测试 "+total)+(retained.size?btn("planFilter","retained","沿用验收 "+retained.size):"")+btn("planFilter","","全部 "+rows.length)+groups+'</div>'+
     '<div class="planRows"></div>',"planDialog");
   const start=modal.querySelector(".queueScope"), cancel=modal.querySelector(".cancelScope");
   if(start)start.onclick=()=>requestScope(modal.querySelector(".scopeBar select").value);
@@ -70,8 +71,10 @@ function showPlan(saved=false){
   rows.sort((a,b)=>order.indexOf(a[1].action)-order.indexOf(b[1].action));
   modal.filterPlan=id=>{
     modal.querySelectorAll("[data-op=planFilter]").forEach(b=>b.classList.toggle("active",b.dataset.key===id));
-    modal.querySelector(".planRows").innerHTML=rows.filter(([k,r])=>id==="selected"?queued.has(k):!id||r.action===id).map(([k,r])=>
+    modal.querySelector(".planRows").innerHTML=rows.filter(([k,r])=>id==="selected"?queued.has(k):id==="retained"?retained.has(k):!id||r.action===id).map(([k,r])=>
       '<details><summary><span class="planTag">'+esc(tag(k,r))+'</span>'+esc(r.name)+'</summary><div class="content">'+
+      (saved?"":field("关联测试",data.cases[k]?.tests?.join("\n")||"由 Codex 补查对应测试"))+
+      (retained.has(k)?btn("case",k,"查看原验收"):"")+
       (r.proof?field("分流依据",r.proof.join("\n")):"")+field("本地判断 · "+planLabels[r.local],r.reasons.join("\n"))+
       (r.advice?field("Codex 建议 · "+planLabels[r.advice.action],r.advice.reason):"")+
       field("上次实测",names[r.previous]+" "+date(r.at)+" · "+versions(r.base))+

@@ -156,7 +156,7 @@ def unchanged(part, baseline, k):
             and scope(part,part["cases"][k]) == scope(baseline,baseline["cases"][k]))
 
 
-def states(db, cfg, history=()):
+def states(db, cfg, history=(), *, obsolete=None):
     # Runs are newest first. Retain the original fingerprint format and compare
     # the spec at the tested revision, even after the new text is approved.
     tested = {}
@@ -179,6 +179,10 @@ def states(db, cfg, history=()):
         document_changed = bool(base and base["page"].get("document") != document)
         outdated = [k for k, rev in tested.get((key, number), {}).items()
                     if k in part["cases"] and snapshot(rev, key)["page"].get("document") != document]
+        # A blocked run after reapproval cannot revive a pass for an older document.
+        if obsolete is not None:
+            revisions = {r["revision"] for r in history if r.get("ticket", {}).get("page") == key}
+            obsolete[key] = {rev for rev in revisions if snapshot(rev, key)["page"].get("document") != document}
         pending = [k for k in part["cases"] if not base or not unchanged(part,base,k)]
         removed = sorted(set(base["cases"])-set(part["cases"])) if base else []
         phases = {}

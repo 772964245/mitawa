@@ -12,7 +12,7 @@ data.events=(data.events||[]).filter(e=>indices.has(e.node)).map(e=>({...e,node:
 const flow = data.flow, cases = Object.entries(data.cases), stage = $("stage"), modal = $("modal");
 const byPage = i => cases.filter(([,c])=>c.node===i);
 const problems = cases.filter(([,c])=>c.lane==="verify"&&["fail","blocked"].includes(c.status));
-const pending = cases.filter(([,c])=>c.lane==="verify"&&!["pass","fail","blocked"].includes(c.status));
+const pending = cases.filter(([,c])=>c.lane==="verify"&&!["fail","blocked"].includes(c.status));
 const changed = Object.values(data.scans).reduce((n,r)=>n+r.files.length,0);
 const divider = '<span class="divider"></span>';
 const flat = nodes => (nodes||[]).flatMap(n=>[n,...flat(n.children)]);

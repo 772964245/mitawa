@@ -16,22 +16,28 @@ function report(c,r){
 }
 const dateSafe=at=>esc(date(at));
 function testList(c){
-  const rows=c.matches.slice().sort((a,b)=>["fail","blocked","stale","partial","unverified","pass"].indexOf(a[1].status)-
-    ["fail","blocked","stale","partial","unverified","pass"].indexOf(b[1].status));
+  const rows=c.matches.slice().sort((a,b)=>["fail","blocked","stale","partial","unverified","retained","manual","pass"].indexOf(a[1].status)-
+    ["fail","blocked","stale","partial","unverified","retained","manual","pass"].indexOf(b[1].status));
   if(!rows.length)return '<p class="caution">这个节点还没有关联用例，行为未验证。</p>';
   const main=focusCase||rows[0][0];
   return Object.entries(lanes).map(([lane,title])=>{
     const items=rows.filter(([,c])=>c.lane===lane);
     if(!items.length)return "";
     return '<h3 class="section">'+title+' · '+items.length+'</h3>'+items.map(([k,a])=>{
-    const r=a.history[0];
+    const r=a.failedRun?a.history.find(row=>row.run===a.failedRun):a.history[0];
+    const retained=a.retainedRun&&a.history.find(row=>row.run===a.retainedRun);
+    const human=a.manualRun&&a.history.find(row=>row.run===a.manualRun);
+    const reason=a.criteriaChanged?"验收标准已变":a.testedWorktree?"已核对当前本地改动":a.unchangedInputs?"关联文件内容未变":a.status==="manual"?"保留人工决定":a.status==="retained"?"沿用原验收，当前版本尚未补测通过":"相关变动";
     const warnings=[...a.alerts,...a.hits];
     return `<details ${k===main?"open":""} data-case="${esc(k)}"><summary class="spread">
       <span>${esc(a.name)}</span><span class="row">${laneBadge(a)}${icon("right")}</span></summary>
       <div class="content">${a.layer?`<div class="meta">${esc(a.platform)} 验证范围 · ${esc(a.layer)}</div>`:""}
-      ${warnings.length?`<div class="caution">${a.triage?triageLabels[a.triage]:lane==="impact"?"仅命中共享文件，先核对影响":"需复测"} · ${esc(warnings.join("、"))}</div>`:""}
+      ${warnings.length?`<details><summary>开发回归 · ${reason}</summary>${esc(warnings.join("、"))}</details>`:""}
+      ${retained?field("沿用验收 · "+date(retained.at),Object.values(retained.versions).map(v=>v.slice(0,12)).join(" / ")+" · "+retained.headline):""}
+      ${human?field("人工验收 · "+date(human.at),human.headline):""}
+      ${a.status==="manual"&&a.assessment?.state==="waiting"?field("自动化测试","尚无对应的实测结果"):""}
       ${a.triage?field("分流依据",data.selection.items[k].proof.join("\n")):""}
-      ${page>=0&&r?field("本步骤 · "+(a.status==="stale"?"旧记录":"检查结果"),r.observations?.[c.n.id]?.[1]||"无单独的步骤证据，以下为整条用例结果。"):""}
+      ${page>=0&&r?field("本步骤 · "+(a.status==="stale"||a.status==="retained"?"旧记录":"检查结果"),r.observations?.[c.n.id]?.[1]||"无单独的步骤证据，以下为整条用例结果。"):""}
       ${r&&a.expect!==r.criteria?field("现在的预期",a.expect):""}
       ${r?report(a,r):field("输入与操作",a.input)+field("预期结果",a.expect)+field("实际结果","尚未运行")}
       ${a.steps.length?field("涉及步骤",flat(flow[a.node].logic).filter(n=>a.steps.includes(n.id)).map(n=>n.name).join("、")):""}
@@ -88,7 +94,7 @@ function panel(){
     <nav>${titles.map((t,i)=>btn("tab",i,t+(i===0?" "+c.matches.length:""),"",tab===i?"active":"")).join("")}</nav></div>
     <div class="panelbody">
       ${tab===0?reviewBar(parent)+documentText(c.n):""}
-      ${page<0&&parent.hits.length?`<details class="caution"><summary>流程关联文件 · ${parent.hits.length}（按用例核对）</summary>${esc(parent.hits.join("、"))}</details>`:""}
+      ${tab===3&&page<0&&parent.hits.length?`<details class="caution"><summary>流程关联文件 · ${parent.hits.length}</summary>${esc(parent.hits.join("、"))}</details>`:""}
       ${[testList,logic,historyHtml,linksHtml][tab](c)}
       ${tab===0&&canOpen(c)?btn("enter",c.i,icon("logic")+"展开逻辑流程","","wide active"):""}
       ${tab===0&&previewOf(c.n)?btn("photo","",`${icon("expand")} 放大${esc(previewLabel(c.n))}<img hidden src="${previewOf(c.n)}" alt="${esc(c.n.name)}">`,"","wide"):""}

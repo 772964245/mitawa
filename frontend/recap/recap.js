@@ -90,7 +90,7 @@ function openRecap(){
   }
   function row(item){
     const c=data.cases[item.case],r=c.history.find(x=>x.run===item.run);
-    return evidence(item,'<span class="recapState '+esc(item.state)+'">'+esc(item.state==="impact"&&c.triage?triageLabels[c.triage]:recapNames[item.state])+'</span><b>'+
+    return evidence(item,'<span class="recapState '+esc(item.state)+'">'+esc(recapNames[item.state])+'</span><b>'+
       esc(c.name)+'</b><span>'+esc(r?.headline||"缺少当前证据")+'</span><em>查看证据 ›</em>');
   }
   function issues(items){
@@ -128,10 +128,10 @@ function openRecap(){
     const outside=[...new Set(data.unmapped.filter(k=>k.startsWith(repo+"@")).map(k=>k.slice(k.indexOf("/")+1)))];
     const work=relevant.filter(([,c])=>c.lane!=="todo").map(([key,c])=>{
       const a=c.assessment||{case:key,state:"unverified"};
-      return c.lane==="verify"&&c.status==="pass"?{...a,state:"stale"}:c.status==="stale"?{...a,state:"stale"}:a;
+      return {...a,state:c.status,run:c.failedRun||c.retainedRun||a.run,manual:c.manualRun||a.manual};
     });
     const pending=relevant.filter(([,c])=>c.lane==="todo");
-    const gaps=local?work.filter(x=>x.state!=="pass"&&data.cases[x.case].lane!=="impact"):target.gaps;
+    const gaps=local?work.filter(x=>!["pass","manual","retained"].includes(x.state)):target.gaps;
     const opts=(arr,sel)=>arr.map((t,i)=>'<option value="'+i+'" '+(i===sel?"selected":"")+'>'+esc(t)+'</option>').join("");
     const labels=points.map(p=>"#"+p.pr+" · "+p.sha.slice(0,8));
     let html='<div class="recapBar"><select aria-label="仓库">'+opts(repos.length?repos:["当前项目"],repos.indexOf(repo))+'</select>'+
@@ -149,15 +149,17 @@ function openRecap(){
     if(points.length<2)warnings.push("缺少可比的交付基线，仅显示现状");
     if(warnings.length)html+='<p class="recapAlert">'+esc(warnings.join(" · "))+'</p>';
     if(gaps.length)html+='<h3>需要留意 · '+gaps.length+'</h3>'+issues(gaps);
-    else html+='<p class="note">当前没有单列异常。待核影响与缺失证据仍需检查。</p>';
+    else html+='<p class="note">当前没有单列异常。补测清单见开发回归。</p>';
     if(local){
-      const impacts=work.filter(x=>data.cases[x.case].lane==="impact");
-      if(impacts.length)html+='<details><summary>'+(data.selection.triage?'已分流':'影响待核')+' · '+impacts.length+
-        ' · 仅命中共享文件</summary>'+impacts.map(x=>row({...x,state:"impact"})).join("")+'</details>';
+      const retained=work.filter(x=>x.state==="retained");
+      if(retained.length)html+='<details><summary>沿用原验收 · '+retained.length+
+        ' · 保留原实测版本</summary>'+retained.map(row).join("")+'</details>';
       if(files.length)html+='<details><summary>本地差异 · '+files.length+' 个文件，影响待核</summary>'+
         field("各用例基线的差异并集",files.join("、"))+field("未提交",[...new Set(scans.flatMap(s=>s.dirty||[]))].join("、")||"未发现")+'</details>';
       if(pending.length)html+='<details><summary>待推进 · '+pending.length+'</summary>'+
         pending.map(([,c])=>field(c.name,phases[c.phase]||c.phase)).join("")+'</details>';
+      const manual=work.filter(x=>x.state==="manual");
+      if(manual.length)html+='<details><summary>人工已验收 · '+manual.length+'</summary>'+manual.map(row).join("")+'</details>';
       const passed=work.filter(x=>x.state==="pass");
       html+='<details><summary>已有通过记录 · '+passed.length+'</summary>'+passed.map(row).join("")+'</details>';
     }else{

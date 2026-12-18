@@ -177,6 +177,28 @@ The original indexed flow still works. For a branching canvas, use the example i
 - Record decisions in project-level `events` with `node`, ISO `at`, `title`, `before` and `after`. These entries are explicit. Run history is recorded separately.
 - A page pass covers only its linked cases. Warning checks, missing runs and stale results prevent an all-pass state. In the summary, `current_status` describes current evidence and `status` preserves the last reported verdict. Logic changes on the page require revalidation. Moving a node does not.
 
+### Acceptance and test selection
+
+`summary.reaccept` lists ready cases with a failed test or changed acceptance criteria. The 待验证 lane also shows first runs, blocked cases and explicit manual retests. `summary.missing_evidence` lists untested, incomplete and unmatched evidence. File matches select checks. A complete earlier pass stays in 已验收 as `retained`, with its original timestamp and version. 开发回归 shows the developer queue. Missing, skipped or blocked checks cannot clear a prior failure. Only a change to the acceptance criteria or rules produces `stale`.
+
+A human decision (`details.automated=False`) remains visible as `manual` across file changes. Unresolved failures take priority. For objective cases the automatic evidence may still be waiting. Submit a result per case with `board.run_case` or `record`. A successful workflow alone cannot establish case coverage.
+
+For a watched local checkout, `board.run_case` checks the tested HEAD and fingerprints staged and unstaged changes before and after the adapter. Changes during a run block the result. A local pass covers only the same snapshot. Local edits cannot provide a clean delivery or replay receipt.
+
+Use `summary.regression` to find checks and `summary.regression_unmapped` to find missing bindings. Review the tests against every required step before saving the mapping in the private project. Use the config returned by `storage.project`.
+
+```python
+cfg.setdefault("impact", {}).setdefault("tests", {})["read"] = {
+    "scope": board.test_scope(cfg, "read"),
+    "tests": ["tests.test_reader.ReaderTests.test_saved_position"],
+}
+board.configure(root, cfg)
+```
+
+Call `board.run_regression(root, workspace_id, runner)` with a trusted zero-argument function returning a mapping of exact test IDs to `("pass", observation)` or `("fail", observation)`. Only selected cases run by default. A single failure reopens its case. A pass requires every associated check. Recheck the mapping after changing a platform, requirement, rule or specification. Never execute strings from the project. Local evidence keeps the full snapshot and fingerprints watched inputs separately so unrelated edits on the same commit do not revoke coverage.
+
+For Mitawa self-tests only, run `python3 -B ci.py --browser "$CHROME" --regression "$PROJECT" --workspace "$WORKSPACE_ID"` to run the full suite and record all matching cases, including completed browser sections such as `Chrome:h5` when run. Ordinary CI and the viewer never write acceptance results.
+
 ### Project switcher and pre-development review
 
 Use the local viewer for decisions. Ask Codex to prepare a draft with `$mitawa` before implementing a feature. For example, ask it to propose private article notes, show the user journey and failure cases, then wait. Keep small copy edits in chat.
@@ -211,7 +233,7 @@ Read a fresh summary after each decision or progress update. Use `ready` after i
 
 ### Incremental verification
 
-Open **增量验收** in the sidebar. The current view is computed locally. **历史回放** or **冻结清单** opens the latest saved selection. Expand a case for the reason, last recorded result and target commit. This is advisory. It never approves work, runs tests, disables CI or promotes historical evidence to a new pass.
+Open **开发回归** in the sidebar. The current view is computed locally. **历史回放** or **冻结清单** opens the latest saved selection. Expand a case for the reason, last recorded result and target commit. This is advisory. It never approves work, runs tests, disables CI or promotes historical evidence to a new pass.
 
 Run from the installed skill directory, replacing the project path with your private workspace.
 
@@ -227,9 +249,9 @@ python3 -B board.py "$PROJECT" plan --freeze --label "Before verification"
 - For a historical replay use `plan --baseline /private/copy --target app=FULL_SHA --freeze` with a trusted copy of the same workspace made before the change, one pinned Git commit per repo, and the original evidence history still present in the destination. Use a disposable copy of a backup directory containing mitawa.sqlite3. Pinned targets exclude checkout changes and remote queries. For a live plan, local refs and configured working trees are used. Remote checks require explicit `--online`.
 - After freezing, run verification separately. Pipe `{"id":"<frozen id>","reference":["case-id"]}` to `python3 -B board.py "$PROJECT" compare`. Review additional selections, omissions against the reference, missed failures and unresolved evidence separately. Only matching target versions and criteria are compared. Dirty snapshots do not receive a commit-only comparison. An empty failure set cannot establish a zero miss rate. Save results before starting another plan. Use periodic independent full comparisons to calibrate.
 
-**Daily selection** includes explicit direct dependencies, exclusive case hits, one hop of declared edges and required evidence checks. Page watches provide context. Shared hits with complete prior checks and observations go to **影响待核** for investigation and stay stale. Inspect `summary.retest` for selected, deferred, manual and ignored entries. Pinned historical replay preserves the conservative selection algorithm.
+**Daily selection** includes explicit direct dependencies, exclusive case hits, one hop of declared edges and required evidence checks. Page watches provide context. Selection schedules tests independently of the acceptance lanes. Inspect `summary.retest` for selected, deferred, manual and ignored entries. Pinned historical replay preserves the conservative selection algorithm.
 
-**Manual scope** In the live 增量验收 panel choose a workflow or the entire project (整个项目), then generate the queue (生成复测清单). Only ready cases are eligible. The latest request replaces the previous manual scope and adds to daily checks. The queue lives in the project's SQLite database. Ask Codex to read the plan and run checks. The button executes no scripts. Older results do not count. A changed target pauses the request. Canceling keeps daily checks and existing evidence.
+**Manual scope** In the live 开发回归 panel choose a workflow or the entire project (整个项目), then generate the queue (生成复测清单). Only ready cases are eligible. The latest request replaces the previous manual scope and adds to daily checks. The queue lives in the project's SQLite database. Ask Codex to read the plan and run checks. The button executes no scripts. Older results do not count. A changed target pauses the request. Canceling keeps daily checks and existing evidence.
 
 **Per-project ignores** Add rules to the trusted project definition and save a revision via `board.configure`. Replace the repository and case IDs with your own. No implicit exclusions or automatic loading of files from a checkout.
 
@@ -288,7 +310,7 @@ The comparison cannot prove that a dependency map is complete. Dirty trees,
 unmapped paths and missing groups block reuse of shared hits. Explicit risks,
 failures, changed criteria and manual requests take precedence.
 
-Open 分流依据 or 增量验收 for explanations. plan.selected is the daily work queue.
+Open 开发回归 for explanations. plan.selected is the daily work queue.
 triage shows shared cases routed to retest, reuse, merge or process. The latter
 two require explicit when settings and independent follow-up. Neither is a
 pass. Older proof stays tied to its commit. Inspect sample, ordered by higher

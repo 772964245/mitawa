@@ -1,14 +1,15 @@
 function status(rows,step){
   const values=rows.map(([,c])=>{
     if(c.lane==="todo")return "unverified";
-    if(c.lane==="impact")return "impact";
-    if(!step||c.status==="stale"||!c.history.length)return c.status;
+    if(!step||c.status==="stale"||c.failedRun||!c.history.length)return c.status;
     const obs=c.history[0].observations?.[step.id];
     if(!obs)return "unverified";
+    if(["manual","retained"].includes(c.status)&&obs[0]==="pass")return c.status;
     return obs[0]==="warn"?"partial":obs[0];
   });
   for(const s of ["fail","blocked","stale"]) if(values.includes(s)) return s;
-  if(values.includes("impact")&&values.every(v=>v==="impact"||v==="pass"))return "impact";
+  if(values.includes("retained")&&values.every(v=>["retained","manual","pass"].includes(v)))return "retained";
+  if(values.includes("manual")&&values.every(v=>v==="manual"||v==="pass"))return "manual";
   if(values.every(v=>v==="unverified"))return "unverified";
   return values.every(v=>v==="pass")?"pass":"partial";
 }
@@ -42,7 +43,7 @@ function build(){
       if(old)saved={x:old.x*1.5,y:old.y};
     }
     return {i,n,col,row,tall,matches,w:cardWidth,h,saved,
-            status:page<0?(n.status==="stale"&&status(matches)==="impact"?"impact":n.status):status(matches,n)};
+            status:page<0?n.status:status(matches,n)};
   });
   const levels=new Map();
   let y=0;
@@ -131,7 +132,7 @@ function chrome(){
   $("context").scrollLeft=page<0?0:$("context").scrollWidth;
   $("filters").innerHTML=btn("group","all",icon("tests")+"用例 "+cases.length)+divider+
     btn("group","bad",`<i class="dot" style="color:#e35460"></i>异常 ${problems.length}`)+
-    btn("group","pending",`<i class="dot" style="color:#d39a34"></i>待核 ${pending.length}`);
+    btn("group","pending",`<i class="dot" style="color:#d39a34"></i>初验与复验 ${pending.length}`);
   $("tools").innerHTML=btn("hand",0,icon("pointer"),"选择与移动节点 (V)",hand?"":"active")+
     btn("hand",1,icon("hand"),"抓手 (H)",hand?"active":"")+divider+
     btn("minus","",icon("minus"),"缩小")+'<button id="percent" data-op="one" title="实际大小"></button>'+

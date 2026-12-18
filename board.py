@@ -8,11 +8,11 @@ if sys.flags.isolated:
 
 from backend import recap, storage, workflow
 from backend.cli import main
-from backend.evidence import now, record, run_case
+from backend.evidence import now, record, run_case, run_regression
 from backend.impact import selection, triage as routing
 from backend.impact.planning import compare_plan, plan, retest
 from backend.impact.sources import changed, git, github, trace
-from backend.project import configure, graph_ids, rule_signature, steps_in
+from backend.project import configure, graph_ids, rule_signature, steps_in, test_scope
 from backend.serialization import dump, signature
 from backend.snapshot import aggregate, brief, case_status, collect
 from backend.web.render import refresh, render, with_layout, write

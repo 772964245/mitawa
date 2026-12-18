@@ -14,7 +14,7 @@ function changes(){
     <h3 class="label">代码变化 · ${changed} 个文件</h3>
     ${sources.join("")||"<p>未关联代码仓库</p>"}
     ${cases.filter(([,a])=>a.alerts.length||a.hits.length).map(([k,a])=>
-       btn("case",k,esc(a.name)+" · 需复测"+icon("right"))).join("")}
+       btn("case",k,esc(a.name)+" · "+laneBadge(a)+icon("right"))).join("")}
     <details><summary>未归类 · ${data.unmapped.length}</summary>${files(data.unmapped)}</details>`);
 }
 function help(){
@@ -24,15 +24,15 @@ function help(){
        ["布局","拖动节点自由摆放，点击右下角小地图定位。本地服务自动将布局保存到 SQLite。离线文件只供预览。"],
        ["逐层查看","点击页面查看用例，双击节点展开逻辑。点击路径或按 Esc 逐层返回。"],
        ["定位","⌘ / Ctrl + K 搜索任意页面、判断或用例。"],
-       ["状态含义","通过只涵盖已关联用例。未验证、部分验证和待复测均需复核。"]]
+       ["状态含义","失败或标准变化需要重新验收。文件变化只影响选测。沿用验收保留上次实测版本，补测见开发回归。人工验收保留原记录。"]]
       .map(([n,t])=>field(n,t)).join("")}`);
 }
 function search(group="all"){
   const all=group==="all", targets=all?allSearch():[];
   function add(name,detail,s,action){targets.push({name,detail,s,action})}
   const list=group==="bad"?problems:group==="pending"?pending:cases;
-  if(!all)for(const [k,c] of list)add(c.name,flow[c.node].name+" / "+c.expect,c.lane==="impact"?"impact":c.status,()=>goCase(k));
-  dialog(all?"搜索画布":group==="bad"?"异常用例":group==="pending"?"待核用例":"全部用例",
+  if(!all)for(const [k,c] of list)add(c.name,flow[c.node].name+" / "+c.expect,c.status,()=>goCase(k));
+  dialog(all?"搜索画布":group==="bad"?"异常用例":group==="pending"?"初验与复验":"全部用例",
     '<input id="query" placeholder="搜索名称或业务描述…" aria-label="搜索"><div id="results"></div>');
   function filter(){
     const term=$("query").value.trim().toLowerCase();
