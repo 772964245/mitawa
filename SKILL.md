@@ -62,6 +62,10 @@ implementation, executable tests or a migration while awaiting approval.
    unknowns, sample proposed reuse, and widen after a missed failure. Do not run
    every expensive check on every PR. Keep normal CI and independent calibration.
 
+Treat lane `impact` as a shared-file candidate needing investigation. It still
+has stale evidence. Inspect changed paths by flow and run affected cases.
+Never promote it to passed just because no direct dependency was registered.
+
 ## Delivery recap
 
 - For a requested delivery update, read the existing project and preserve older milestones.

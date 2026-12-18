@@ -28,7 +28,7 @@ const op = (a,v="") => `data-op="${a}" data-key="${esc(v)}"`;
 function btn(a, value, body, title="", cls="") {
   return `<button ${op(a,value)} class="${cls}" ${title?`title="${esc(title)}" aria-label="${esc(title)}"`:""}>${body}</button>`;
 }
-const names = {pass:"通过",fail:"失败",blocked:"受阻",unverified:"未验证",partial:"部分验证",stale:"待复测",warn:"待核"};
+const names = {impact:"影响待核",pass:"通过",fail:"失败",blocked:"受阻",unverified:"未验证",partial:"部分验证",stale:"待复测",warn:"待核"};
 const badge = s => `<span class="status ${esc(s)}">${esc(names[s]||"未验证")}</span>`;
 const image = x => /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(x||"") ? x : "";
 const date = x => String(x||"").replace("T"," ").slice(0,19);
@@ -215,12 +215,14 @@ function startCanvas(){
 function status(rows,step){
   const values=rows.map(([,c])=>{
     if(c.lane==="todo")return "unverified";
+    if(c.lane==="impact")return "impact";
     if(!step||c.status==="stale"||!c.history.length)return c.status;
     const obs=c.history[0].observations?.[step.id];
     if(!obs)return "unverified";
     return obs[0]==="warn"?"partial":obs[0];
   });
   for(const s of ["fail","blocked","stale"]) if(values.includes(s)) return s;
+  if(values.includes("impact")&&values.every(v=>v==="impact"||v==="pass"))return "impact";
   if(values.every(v=>v==="unverified"))return "unverified";
   return values.every(v=>v==="pass")?"pass":"partial";
 }
@@ -254,7 +256,7 @@ function build(){
       if(old)saved={x:old.x*1.5,y:old.y};
     }
     return {i,n,col,row,tall,matches,w:cardWidth,h,saved,
-            status:page<0?n.status:status(matches,n)};
+            status:page<0?(n.status==="stale"&&status(matches)==="impact"?"impact":n.status):status(matches,n)};
   });
   const levels=new Map();
   let y=0;
@@ -482,7 +484,7 @@ function testList(c){
     return `<details ${k===main?"open":""} data-case="${esc(k)}"><summary class="spread">
       <span>${esc(a.name)}</span><span class="row">${laneBadge(a)}${icon("right")}</span></summary>
       <div class="content">${a.layer?`<div class="meta">${esc(a.platform)} 验证范围 · ${esc(a.layer)}</div>`:""}
-      ${warnings.length?`<div class="caution">需复测 · ${esc(warnings.join("、"))}</div>`:""}
+      ${warnings.length?`<div class="caution">${lane==="impact"?"仅命中共享文件，先核对影响":"需复测"} · ${esc(warnings.join("、"))}</div>`:""}
       ${page>=0&&r?field("本步骤 · "+(a.status==="stale"?"旧记录":"检查结果"),r.observations?.[c.n.id]?.[1]||"无单独的步骤证据，以下为整条用例结果。"):""}
       ${r&&a.expect!==r.criteria?field("现在的预期",a.expect):""}
       ${r?report(a,r):field("输入与操作",a.input)+field("预期结果",a.expect)+field("实际结果","尚未运行")}
@@ -540,7 +542,7 @@ function panel(){
     <nav>${titles.map((t,i)=>btn("tab",i,t+(i===0?" "+c.matches.length:""),"",tab===i?"active":"")).join("")}</nav></div>
     <div class="panelbody">
       ${tab===0?reviewBar(parent)+documentText(c.n):""}
-      ${parent.hits.length?`<div class="caution">关联文件变动 · ${esc(parent.hits.join("、"))}</div>`:""}
+      ${page<0&&parent.hits.length?`<details class="caution"><summary>流程关联文件 · ${parent.hits.length}（按用例核对）</summary>${esc(parent.hits.join("、"))}</details>`:""}
       ${[testList,logic,historyHtml,linksHtml][tab](c)}
       ${tab===0&&canOpen(c)?btn("enter",c.i,icon("logic")+"展开逻辑流程","","wide active"):""}
       ${tab===0&&previewOf(c.n)?btn("photo","",`${icon("expand")} 放大${esc(previewLabel(c.n))}<img hidden src="${previewOf(c.n)}" alt="${esc(c.n.name)}">`,"","wide"):""}
@@ -581,7 +583,7 @@ function search(group="all"){
   const all=group==="all", targets=all?allSearch():[];
   function add(name,detail,s,action){targets.push({name,detail,s,action})}
   const list=group==="bad"?problems:group==="pending"?pending:cases;
-  if(!all)for(const [k,c] of list)add(c.name,flow[c.node].name+" / "+c.expect,c.status,()=>goCase(k));
+  if(!all)for(const [k,c] of list)add(c.name,flow[c.node].name+" / "+c.expect,c.lane==="impact"?"impact":c.status,()=>goCase(k));
   dialog(all?"搜索画布":group==="bad"?"异常用例":group==="pending"?"待核用例":"全部用例",
     '<input id="query" placeholder="搜索名称或业务描述…" aria-label="搜索"><div id="results"></div>');
   function filter(){

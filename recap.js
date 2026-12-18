@@ -131,7 +131,7 @@ function openRecap(){
       return c.status==="stale"?{...a,state:"stale"}:a;
     });
     const pending=relevant.filter(([,c])=>c.lane==="todo");
-    const gaps=local?work.filter(x=>x.state!=="pass"):target.gaps;
+    const gaps=local?work.filter(x=>x.state!=="pass"&&data.cases[x.case].lane!=="impact"):target.gaps;
     const opts=(arr,sel)=>arr.map((t,i)=>'<option value="'+i+'" '+(i===sel?"selected":"")+'>'+esc(t)+'</option>').join("");
     const labels=points.map(p=>"#"+p.pr+" · "+p.sha.slice(0,8));
     let html='<div class="recapBar"><select aria-label="仓库">'+opts(repos.length?repos:["当前项目"],repos.indexOf(repo))+'</select>'+
@@ -149,8 +149,11 @@ function openRecap(){
     if(points.length<2)warnings.push("缺少可比的交付基线，仅显示现状");
     if(warnings.length)html+='<p class="recapAlert">'+esc(warnings.join(" · "))+'</p>';
     if(gaps.length)html+='<h3>需要留意 · '+gaps.length+'</h3>'+issues(gaps);
-    else html+='<p class="note">当前范围没有已知异常。缺失的记录仍需核对。</p>';
+    else html+='<p class="note">当前没有单列异常。待核影响与缺失证据仍需检查。</p>';
     if(local){
+      const impacts=work.filter(x=>data.cases[x.case].lane==="impact");
+      if(impacts.length)html+='<details><summary>影响待核 · '+impacts.length+
+        ' · 仅命中共享文件</summary>'+impacts.map(x=>row({...x,state:"impact"})).join("")+'</details>';
       if(files.length)html+='<details><summary>本地差异 · '+files.length+' 个文件，影响待核</summary>'+
         field("各用例基线的差异并集",files.join("、"))+field("未提交",[...new Set(scans.flatMap(s=>s.dirty||[]))].join("、")||"未发现")+'</details>';
       if(pending.length)html+='<details><summary>待推进 · '+pending.length+'</summary>'+

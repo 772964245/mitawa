@@ -217,6 +217,28 @@ def propose(data, cfg, advice=None, frozen=None):
                 remote=data["online"], assisted=bool(advice))
 
 
+def split_shared_hits(board, cfg):
+    """Separate triage from verification without changing evidence or skipping tests."""
+    items = board["selection"]["items"]
+    owners = Counter()
+
+    def shared(path):
+        if path not in owners:
+            owners[path] = sum(matches([path], cfg["cases"][k]["watch"]) for k in items)
+        return owners[path] > 1
+
+    for key, item in items.items():
+        case = board["cases"][key]
+        if (case["lane"] != "verify" or item["action"] != "candidate"
+                or item["previous"] != "pass" or case["assessment"]["state"] != "pass"
+                or not case["hits"] or not all(map(shared, item["hits"]))):
+            continue
+        observations = case["history"][0].get("observations") or {}
+        if any(not observations.get(step) or observations[step][0] != "pass" for step in case["steps"]):
+            continue
+        case["lane"] = "impact"
+
+
 def latest(db):
     row = db.execute("SELECT id FROM scans WHERE fingerprint GLOB ? ORDER BY id DESC LIMIT 1",
                      (PREFIX+"*",)).fetchone()

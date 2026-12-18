@@ -379,6 +379,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
     for patterns in cfg.get("impact", {}).get("direct", {}).values():
         for repo, globs in patterns.items():
             watches.setdefault(repo, set()).update(globs)
+    page_scans = [set() for _ in cfg["flow"]]
     grouped = {}
     for run in history:
         grouped.setdefault(run["case"], []).append(run)
@@ -400,6 +401,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
         if not rows:
             for repo in case["watch"]:
                 scope = repo + "@new"
+                page_scans[item["node"]].add(scope)
                 if scope not in board["scans"]:
                     spec = cfg["repos"][repo]
                     try:
@@ -422,6 +424,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
                 item["alerts"].append(repo + " 无基线")
                 continue
             scope = repo + "@" + rev[:12]
+            page_scans[item["node"]].add(scope)
             if scope not in board["scans"]:
                 board["scans"][scope] = changed(cfg["repos"][repo], rev, remote)
             diff = board["scans"][scope]
@@ -446,11 +449,14 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
         if node["id"] in reviews:
             node["reviewState"] = reviews[node["id"]]
         node["hits"] = []
-        for scope, diff in board["scans"].items():
+        # A report on another page may use an older commit of the same repo.
+        for scope in sorted(page_scans[idx]):
+            diff = board["scans"][scope]
             repo = scope.split("@")[0]
             for path in diff["files"]:
                 if any(fnmatch.fnmatchcase(path, p) for p in node.get("watch", {}).get(repo, [])):
                     node["hits"].append(repo + "/" + path)
+        node["hits"] = sorted(set(node["hits"]))
         states = [c["status"] if c["phase"] == "ready" else "unverified"
                   for c in board["cases"].values() if c["node"] == idx]
         if node["hits"]:
@@ -461,6 +467,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
     board["selection"] = selection.propose(board, cfg, advice, frozen if not targets else None)
     board["replays"] = replays
     recap.enrich(board, cfg, git)
+    selection.split_shared_hits(board, cfg)
     board["selection"]["observedRuns"] = len(history)
     if frozen:
         board["frozen"] = frozen

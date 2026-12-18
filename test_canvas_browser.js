@@ -94,6 +94,9 @@
     button("platform", "web");
     check(el(".preview").src === imageSrc, "restore Web");
     const beforeRecap=world.style.transform;
+    button("lane","impact");
+    contains("#modal","影响待核");
+    button("dismiss");
     button("recap");
     contains("#modal","交付回顾");
     contains("#modal","基线");
