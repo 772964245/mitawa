@@ -103,7 +103,7 @@ class ServiceTests(unittest.TestCase):
     def test_installed_runtime_and_welcome(self):
         with patch("service.SOURCE", install.install(self.home)):
             self.manage("enable")
-        for name in ("board.py", "storage.py", "workflow.py", "selection.py", "recap.py", "recap.js", "recap.css", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
+        for name in ("board.py", "storage.py", "workflow.py", "selection.py", "triage.py", "recap.py", "recap.js", "recap.css", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
             self.assertEqual((self.app.runtime / name).read_bytes(),
                              (service.SOURCE / name).read_bytes())
         root = self.app.state

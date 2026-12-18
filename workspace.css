@@ -63,3 +63,8 @@
 .scopeBar button{padding:8px 12px;border-radius:8px;background:#edf2ff;color:#2547ae}
 .scopeBar .queueScope{background:#315bea;color:white}
 .scopeBar :disabled{opacity:.5;cursor:default}
+
+.triage{padding:10px 0}
+.triage h3{margin:0}
+.triage .proof{margin:6px 12px;padding:8px 12px;background:#f6f8fc;overflow-wrap:anywhere}
+.triage .proof p{white-space:pre-line;font-size:13px}

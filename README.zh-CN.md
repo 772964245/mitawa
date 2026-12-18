@@ -142,6 +142,24 @@ python3 -B board.py "/主工作区" serve
 
 已有后台服务时省略第二行。切换器只列出已登记项目，切换不会改变 Agent 的写入地址。复制同一个库会保留标识，不能作为另一个独立项目登记。升级前请先备份并同时更新 Skill 和后台运行文件。旧库的已有流程不会被自动认定为已批准的新需求。
 
+### 复测分流
+
+通过 board.configure 给可信项目添加分组。未设置 impact.triage 的项目保留原队列。
+单次试用可执行 `plan --triage --freeze`，也可以加 --target 固定提交回放。
+无需数据库迁移，不在后台调用模型。
+
+```json
+{"impact":{"triage":{
+  "reading":{"cases":["open","resume"],"reason":"Reader and local cache",
+    "paths":{"app":[["reader.js","function load(","function close("],"cache.js"]}},
+  "release":{"cases":["main-ci"],"reason":"Verify the merge SHA","when":"merge"}
+}}}
+```
+
+由 Codex 核对调用入口、共享数据和依赖函数，按行为登记分组。一个用例最多一个组，覆盖其关注的全部仓库。普通路径比较整个 Git 文件。三元组按路径、起始标记、结束标记比较原始字节，包含起始标记，不含结束标记。标记必须唯一。文件缺失、定位歧义、边界有变化或缺少分组时，交由 Codex 补测。未固定的工作区和未归类路径也会阻止共享项沿用。程序无法证明依赖登记完整。风险、失败、规则变化和手动复测优先。
+
+打开「分流依据」或「增量验收」查看原版本、定位和理由。selected 是日常清单，triage 分列补测、沿用、合并后核验和流程纠偏。后两项通过 when 指定 merge 或 process，需另外核实，不能当作通过。旧证据保留原版本。sample 优先抽查 priority 整数较高且实测较早的沿用项，失败则扩大到同组。先冻结再对照，快照变化重新判断。没有漏选参考项不代表没有漏掉缺陷。
+
 ## 数据存储与升级
 
 每个私有项目目录使用一个 `mitawa.sqlite3`。Python 自带 SQLite，无需启动 Docker。旧 JSON 工作区不会被读取、迁移或删除。请用新目录重新接入源项目。配置与报告可通过标准输入传递。本机浏览器可保存布局、目录和预审决定。业务规则与实测证据通过受信任的适配器更新。

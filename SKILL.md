@@ -72,6 +72,25 @@ Treat lane `impact` as a shared-file candidate needing investigation. It still
 has stale evidence. Inspect changed paths by flow and run affected cases.
 Never promote it to passed just because no direct dependency was registered.
 
+## Evidence triage
+
+For shared hits, start with the actual diff, not the reference decisions.
+Group related cases by the behavior and callers they exercise. In a trusted
+project definition use impact.triage (see README) to register reviewed paths,
+exact text boundaries, post-merge gates and process checks. Include shared
+helpers, data contracts and adjacent entry points. Never infer isolation from
+a file name, an unchanged anchor line or a green suite. With no verified
+boundary, investigate and run the affected checks. Keep policy edits out of
+untrusted repositories. Explain local evidence separately from agent judgment.
+
+Run plan --triage --freeze before looking at reference labels. Treat selected
+and the rotating sample as work for Codex. Preserve the frozen ID, old time,
+proof and target. On a new failure, rescan, widen the group and correct its
+boundary before reusing it. Inspect unknown files. Recompute on any snapshot
+change. Report missing evidence and late checks separately. A backtest using
+known decisions is calibration, not independent validation. Only real new
+observations justify a new pass. Do not ask the user to clear the queue.
+
 ## Delivery recap
 
 - For a requested delivery update, read the existing project and preserve older milestones.

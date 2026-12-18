@@ -52,7 +52,7 @@ def validate(cfg):
             repo in known and isinstance(globs, list) and globs and
             all(isinstance(p, str) and p for p in globs) for repo, globs in patterns.items())
 
-    if (not isinstance(policy, dict) or set(policy) - {"direct", "boundaries", "edges", "routine", "risk", "ignore"}
+    if (not isinstance(policy, dict) or set(policy) - {"direct", "boundaries", "edges", "routine", "risk", "ignore", "triage"}
             or not keys(policy.get("routine", []))
             or not watches(policy.get("risk", {}), cfg.get("repos", {}))):
         raise ValueError("Invalid impact policy")
@@ -127,7 +127,7 @@ def boundary_intact(last, paths, watch, configured):
                                link["repo"]+"/"+link["path"] not in paths for link in links)
 
 
-def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0):
+def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0, triage=False):
     scans = data["scans"]
     unknown = sorted({s.split("@", 1)[0] + "/" + s.split("/", 1)[1] for s in data["unmapped"]})
     policy = cfg.get("impact", {})
@@ -218,7 +218,8 @@ def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0):
                           rules=case["rules"], phase=case["phase"], required=mandatory,
                           page=page["id"], document=digest(page.get("document")),
                           edition=page.get("reviewState", {}).get("ticket", {}).get("editionId"))
-    snapshot = digest([data["workspace"], data["revision"], scans, items, policy, data["online"], serial])
+    snapshot = digest([data["workspace"], data["revision"], scans, items, policy, data["online"], serial, triage,
+                       [n.get("reviewState", {}).get("ticket") for n in data["flow"]]])
     if advice is not None:
         if not isinstance(advice, dict) or not isinstance(advice.get("items"),dict):
             raise ValueError("Expected snapshot and items")
@@ -240,7 +241,7 @@ def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0):
                     item["reasons"].append("保留本地约束")
             elif action == "reuse" and current != "reuse":
                 # Require a registered boundary on the same baseline. A prose claim is insufficient.
-                if current == "candidate" and boundaries[key]:
+                if current == "candidate" and boundaries[key] and not triage:
                     item["action"] = "reuse"
                     item["reasons"].append("原有定位文件或登记边界无改动，建议沿用，仍需抽查")
                 else:
@@ -297,6 +298,12 @@ def request_state(db):
     return (row[0], storage.extra(db, "scans", row[0])["request"]) if row else (0, {})
 
 
+def review_keys(board, targets):
+    return {k: board["flow"][board["cases"][k]["node"]]["reviewState"]["ticket"]
+            for k in targets if k in board["cases"] and
+            "reviewState" in board["flow"][board["cases"][k]["node"]]}
+
+
 def apply_scope(board, request, history):
     plan = board["selection"]
     selected = set(plan["selected"])
@@ -307,7 +314,9 @@ def apply_scope(board, request, history):
     if request.get("scope"):
         targets = request["targets"]
         stale = (request["revision"] != plan["revision"] or plan["dirty"] or
-                 any(plan["items"].get(k, {}).get("target") != v for k,v in targets.items()))
+                 request.get("reviews", {}) != review_keys(board, targets) or
+                 any(plan["items"].get(k, {}).get("target") != v or
+                     plan["items"][k]["phase"] != "ready" for k,v in targets.items()))
         pending = set(targets)
         if not stale:
             for run in history[:max(0, len(history)-request["runCount"])]:

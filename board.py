@@ -27,6 +27,7 @@ import storage
 import workflow
 import selection
 import recap
+import triage as routing
 
 
 def dump(value):
@@ -273,11 +274,11 @@ def aggregate(states):
 def case_status(case):
     if not case["history"]:
         return "unverified"
-    if case["hits"] or case["alerts"]:
-        return "stale"
     latest = case["history"][0]
     if latest["status"] != "pass":
         return latest["status"]
+    if case["hits"] or case["alerts"]:
+        return "stale"
     checks = latest.get("checks", [])
     if not checks or any(row[0] != "pass" for row in checks):
         return "partial"
@@ -344,12 +345,13 @@ def configure(root, config, tickets=None):
         previous = storage.latest(db)
         selection.validate(cfg)
         recap.validate(cfg)
+        routing.validate(cfg)
         rev = storage.save_project(db, cfg, signature(cfg))
         workflow.sync(db, previous, rev, tickets or {})
         return rev
 
 
-def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
+def collect(root, remote=False, welcome=False, *, targets=None, advice=None, triage=False):
     with storage.connect(root) as db:
         cfg = storage.project(db)
         revision = storage.latest(db)
@@ -375,6 +377,9 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
             repo.update(ref=sha, working=False)
     policy = cfg.get("impact", {})
 
+    enabled = triage or (not targets and "triage" in policy)
+    routes = {k: routing.paths(cfg, k) for k in cfg["cases"]} if enabled else {}
+
     def scan(repo, sha):
         return selection.filter_files(changed(cfg["repos"][repo], sha, remote), repo, policy)
 
@@ -385,6 +390,9 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
     for patterns in cfg.get("impact", {}).get("direct", {}).values():
         for repo, globs in patterns.items():
             watches.setdefault(repo, set()).update(globs)
+    for paths in routes.values():
+        for repo, names in paths.items():
+            watches.setdefault(repo, set()).update(names)
     page_scans = [set() for _ in cfg["flow"]]
     grouped = {}
     for run in history:
@@ -439,7 +447,8 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
             direct = cfg.get("impact", {}).get("direct", {}).get(key, {}).get(repo, [])
             for path in diff["files"] + diff.get("ignored", []):
                 patterns_for_path = direct if path in diff.get("ignored", []) else patterns + direct
-                if any(fnmatch.fnmatchcase(path, p) for p in patterns_for_path):
+                if (path in routes.get(key, {}).get(repo, []) or
+                        any(fnmatch.fnmatchcase(path, p) for p in patterns_for_path)):
                     item["hits"].append(repo + "/" + path)
     for k,case in board["cases"].items():
         case["status"] = case_status(case)
@@ -474,9 +483,11 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
     board["replays"] = replays
     recap.enrich(board, cfg, git)
     board["selection"] = selection.propose(board, cfg, advice, frozen if not targets else None,
-                                            replay=bool(targets), serial=serial)
+                                            replay=bool(targets) and not triage, serial=serial, triage=enabled)
     board["selection"]["serial"] = serial
     selection.apply_scope(board, request, history)
+    if enabled:
+        routing.apply(board, cfg)
     board["selection"]["observedRuns"] = len(history)
     if frozen:
         board["frozen"] = frozen
@@ -495,9 +506,11 @@ def retest(root, payload):
                if row["phase"] == "ready" and (scope == "*" or row["page"] == scope)}
     if scope != "" and not targets:
         raise ValueError("No ready cases in scope")
-    request = dict(scope=scope, targets=targets, revision=plan["revision"], runCount=plan["observedRuns"])
+    request = dict(scope=scope, targets=targets, revision=plan["revision"], runCount=plan["observedRuns"],
+                   reviews=selection.review_keys(current, targets))
     with storage.connect(root, write=True) as db:
         if (workflow.identity(db) != plan["workspace"] or storage.latest(db) != plan["revision"]
+                or any(workflow.ticket(db, t["page"]) != t for t in request["reviews"].values())
                 or selection.request_state(db)[0] != plan["serial"]
                 or db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] != plan["observedRuns"]):
             raise storage.LayoutConflict()
@@ -506,11 +519,11 @@ def retest(root, payload):
         return selection.request_state(db)[0]
 
 
-def plan(root, *, baseline=None, targets=None, advice=None, freeze=False, label="", online=False):
+def plan(root, *, baseline=None, targets=None, advice=None, freeze=False, label="", online=False, triage=False):
     """Pin a replay to a trusted prior workspace copy, never to the current checkout."""
     if baseline is not None and (not targets or not (Path(baseline) / storage.NAME).is_file()):
         raise ValueError("Replay requires an existing workspace copy and pinned targets")
-    data = collect(baseline or root, online, targets=targets, advice=advice)
+    data = collect(baseline or root, online, targets=targets, advice=advice, triage=triage)
     result = dict(data["selection"], label=label, replay=bool(targets))
     with storage.connect(root, write=freeze) as db:
         if workflow.identity(db) != result["workspace"]:
@@ -539,7 +552,7 @@ def brief(board):
     out["workspace"] = board.get("workspace")
     if "selection" in board:
         out["selection"] = board["selection"]["counts"]
-        out["retest"] = {k: board["selection"].get(k) for k in ("selected", "manual", "ignored", "deferred")}
+        out["retest"] = {k: board["selection"].get(k) for k in ("selected", "manual", "ignored", "deferred", "triage", "sample")}
     out["reviews"] = {p["id"]:{k:v for k,v in p["reviewState"].items() if k!="log"}
                       for p in board["flow"] if "reviewState" in p}
     for key, case in board["cases"].items():
@@ -723,6 +736,7 @@ if __name__ == "__main__":
     cli.add_argument("--directory",type=Path)
     cli.add_argument("--baseline", type=Path, help="Trusted earlier workspace copy")
     cli.add_argument("--target", action="append", metavar="REPO=FULL_SHA")
+    cli.add_argument("--triage", action="store_true", help="Apply daily evidence triage even to a pinned replay")
     cli.add_argument("--advice", action="store_true", help="Read snapshot-bound suggestions on stdin")
     cli.add_argument("--freeze", action="store_true", help="Save a plan in the current SQLite workspace")
     cli.add_argument("--label", default="")
@@ -731,7 +745,7 @@ if __name__ == "__main__":
     cli.add_argument("--port", type=int, default=0)
     args = cli.parse_args()
     if args.action == "plan":
-        print(dump(plan(args.project, baseline=args.baseline, online=args.online, freeze=args.freeze,
+        print(dump(plan(args.project, baseline=args.baseline, online=args.online, freeze=args.freeze, triage=args.triage,
                         targets=dict(x.split("=", 1) for x in args.target) if args.target else None,
                         advice=json.load(sys.stdin) if args.advice else None, label=args.label)))
     elif args.action == "compare":

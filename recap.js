@@ -90,7 +90,7 @@ function openRecap(){
   }
   function row(item){
     const c=data.cases[item.case],r=c.history.find(x=>x.run===item.run);
-    return evidence(item,'<span class="recapState '+esc(item.state)+'">'+esc(recapNames[item.state])+'</span><b>'+
+    return evidence(item,'<span class="recapState '+esc(item.state)+'">'+esc(item.state==="impact"&&c.triage?triageLabels[c.triage]:recapNames[item.state])+'</span><b>'+
       esc(c.name)+'</b><span>'+esc(r?.headline||"缺少当前证据")+'</span><em>查看证据 ›</em>');
   }
   function issues(items){
@@ -152,7 +152,7 @@ function openRecap(){
     else html+='<p class="note">当前没有单列异常。待核影响与缺失证据仍需检查。</p>';
     if(local){
       const impacts=work.filter(x=>data.cases[x.case].lane==="impact");
-      if(impacts.length)html+='<details><summary>影响待核 · '+impacts.length+
+      if(impacts.length)html+='<details><summary>'+(data.selection.triage?'已分流':'影响待核')+' · '+impacts.length+
         ' · 仅命中共享文件</summary>'+impacts.map(x=>row({...x,state:"impact"})).join("")+'</details>';
       if(files.length)html+='<details><summary>本地差异 · '+files.length+' 个文件，影响待核</summary>'+
         field("各用例基线的差异并集",files.join("、"))+field("未提交",[...new Set(scans.flatMap(s=>s.dirty||[]))].join("、")||"未发现")+'</details>';

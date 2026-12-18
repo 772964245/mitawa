@@ -121,6 +121,18 @@
     contains("#modal", "当前工作区");
     check(el("#modal .planRows details"), "missing selection reasons");
     button("dismiss");
+    const sampleKey=Object.keys(data.selection.items)[0];
+    const sampleItem=data.selection.items[sampleKey];
+    sampleItem.triage="reuse";
+    sampleItem.proof=["example boundary <script>"];
+    data.selection.triage={reuse:[sampleKey],merge:[],process:[],retest:[]};
+    button("lane","impact");
+    contains("#modal","沿用旧证据");
+    el(".triage summary").click();
+    el(".triage .proof summary").click();
+    contains("#modal","example boundary <script>");
+    check(!document.querySelector(".triage script"),"proof must be plain text");
+    button("dismiss");
     document.body.dataset.smoke = "passed";
   } catch (error) {
     document.body.dataset.failure = String(error);

@@ -264,6 +264,38 @@ Set `details.automated=False` on a human decision. Only explicitly subjective ca
 
 The viewer stores positions and viewport center/zoom separately for the product overview, system overview and each nested logic graph. Dragging a node saves the surrounding arrangement. A new node yields to existing positions. Keep IDs stable across edits, renames and reordering. Never reuse IDs for unrelated elements. Recompute case indices after reordering. When IDs are omitted the configurator can reuse unique page names, but cannot infer a rename. Reset affects only the current level. A stale browser cannot overwrite another tab's saved arrangement. Layout saves do not change project revisions or evidence.
 
+### Evidence triage
+
+Add named groups to the trusted project via board.configure. Projects without
+impact.triage keep the legacy queue. Run `plan --triage --freeze` to opt in on
+a single plan, including a pinned --target replay. Existing frozen lists remain
+available. No database migration or background model is needed.
+
+```json
+{"impact":{"triage":{
+  "reading":{"cases":["open","resume"],"reason":"Reader and local cache",
+    "paths":{"app":[["reader.js","function load(","function close("],"cache.js"]}},
+  "release":{"cases":["main-ci"],"reason":"Verify the merge SHA","when":"merge"}
+}}}
+```
+
+The agent maps case IDs to complete behavior boundaries including callers and
+shared helpers. Each case belongs to at most one group. Include all watched
+repositories. A literal file compares complete Git blobs. A [path, start, end]
+entry compares exact bytes from a unique marker up to but excluding a second
+unique marker. Missing, ambiguous or changed ranges require investigation.
+The comparison cannot prove that a dependency map is complete. Dirty trees,
+unmapped paths and missing groups block reuse of shared hits. Explicit risks,
+failures, changed criteria and manual requests take precedence.
+
+Open 分流依据 or 增量验收 for explanations. plan.selected is the daily work queue.
+triage shows shared cases routed to retest, reuse, merge or process. The latter
+two require explicit when settings and independent follow-up. Neither is a
+pass. Older proof stays tied to its commit. Inspect sample, ordered by higher
+integer priority then oldest evidence. A failed sample widens its group.
+Freeze before comparison. Changed inputs invalidate old advice. Never count
+missing reference failures as proof of zero missed defects.
+
 ## Reconciliation
 
 Run `python3 -B board.py PROJECT scan` even when no agent was used, or
