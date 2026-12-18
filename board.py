@@ -25,6 +25,7 @@ if sys.flags.isolated:
 
 import storage
 import workflow
+import selection
 
 
 def dump(value):
@@ -112,8 +113,14 @@ def changed(repo, base, remote=False):
 
                 dirty = set(git(repo, "diff", "--no-ext-diff", "--no-renames", "--name-only",
                                 "-z", "HEAD", "--").split("\0"))
+                dirty.update(git(repo, "diff", "--cached", "--no-ext-diff", "--no-renames",
+                                 "--name-only", "-z", "HEAD", "--").split("\0"))
                 dirty.update(git(repo, "ls-files", "-o", "--exclude-standard", "-z").split("\0"))
                 result["dirty"] = sorted(dirty - {""})
+                if result["dirty"]:
+                    result["index"] = signature(git(repo, "diff", "--cached", "--raw",
+                                                    "--no-abbrev", "--no-ext-diff", "HEAD"))
+                    result["worktree"] = selection.dirty_digest(repo, result["dirty"])
                 paths.update(dirty)
         if remote and repo.get("github"):
             result["remote"] = "查询失败"
@@ -334,25 +341,41 @@ def configure(root, config, tickets=None):
             if not isinstance(case.get("watch"), dict) or not set(case["watch"]) <= set(cfg.get("repos", {})):
                 raise ValueError("Unknown watched repository for " + key)
         previous = storage.latest(db)
+        selection.validate(cfg)
         rev = storage.save_project(db, cfg, signature(cfg))
         workflow.sync(db, previous, rev, tickets or {})
         return rev
 
 
-def collect(root, remote=False, welcome=False):
+def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
     with storage.connect(root) as db:
         cfg = storage.project(db)
         revision = storage.latest(db)
         history = storage.runs(db)
         reviews = workflow.states(db, cfg, history) if cfg else {}
         workspace = workflow.identity(db)
+        frozen = selection.latest(db)
     if not cfg:
         if welcome:
             return dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
         raise ValueError("Configure a project first")
     board = {k: cfg[k] for k in ("title", "flow", "note", "demo", "events") if k in cfg}
     board.update(workspace=workspace,cases={}, scans={}, online=remote, revision=revision)
-    covered = set()
+    if targets is not None:
+        if remote or not targets or set(targets) != set(cfg.get("repos", {})):
+            raise ValueError("Pin every repository to a local full commit for replay")
+        for name, sha in targets.items():
+            repo = cfg["repos"][name]
+            if not re.fullmatch(r"[a-f0-9]{40,64}", sha) or git(repo, "rev-parse", sha+"^{commit}") != sha:
+                raise ValueError("Invalid target commit")
+            repo.update(ref=sha, working=False)
+    watches = {}
+    for entry in [*cfg["flow"], *cfg["cases"].values()]:
+        for repo, patterns in entry.get("watch", {}).items():
+            watches.setdefault(repo, set()).update(patterns)
+    for patterns in cfg.get("impact", {}).get("direct", {}).values():
+        for repo, globs in patterns.items():
+            watches.setdefault(repo, set()).update(globs)
     grouped = {}
     for run in history:
         grouped.setdefault(run["case"], []).append(run)
@@ -365,18 +388,30 @@ def collect(root, remote=False, welcome=False):
                     and r.get("ticket",{}).get("page") == review["ticket"]["page"]]
         item = board["cases"][key] = dict(name=case["name"], node=case.get("node", 0),
                                          expect=case["expect"], history=rows, hits=[], alerts=[])
+        item["contract"] = signature(case)
+        item["rules"] = rule_signature(cfg, case)
         item["platform"] = case.get("platform","")
         item["steps"] = case.get("steps", [])
         item["input"] = case.get("input", "")
         item["layer"] = case.get("layer", "")
         if not rows:
+            for repo in case["watch"]:
+                scope = repo + "@new"
+                if scope not in board["scans"]:
+                    spec = cfg["repos"][repo]
+                    try:
+                        sha = git(spec, "rev-parse", "--verify", "--end-of-options",
+                                  spec.get("ref", "HEAD") + "^{commit}")
+                        board["scans"][scope] = changed(spec, sha, remote)
+                    except (KeyError, OSError, subprocess.SubprocessError):
+                        board["scans"][scope] = dict(files=[], unknown=True, remote="未查询")
             continue
         last = rows[0]
         if review and key in review["outdatedDocuments"]:
             item["alerts"].append("规格原文改变")
-        if last["contract"] != signature(case):
+        if last["contract"] != item["contract"]:
             item["alerts"].append("验收定义改变")
-        if last.get("rules") != rule_signature(cfg, case):
+        if last.get("rules") != item["rules"]:
             item["alerts"].append("页面逻辑改变")
         for repo, patterns in case["watch"].items():
             rev = last["versions"].get(repo)
@@ -389,9 +424,9 @@ def collect(root, remote=False, welcome=False):
             diff = board["scans"][scope]
             if diff.get("unknown"):
                 item["alerts"].append(repo + " 比对不完整")
+            direct = cfg.get("impact", {}).get("direct", {}).get(key, {}).get(repo, [])
             for path in diff["files"]:
-                if any(fnmatch.fnmatchcase(path, p) for p in patterns):
-                    covered.add((scope, path))
+                if any(fnmatch.fnmatchcase(path, p) for p in patterns + direct):
                     item["hits"].append(repo + "/" + path)
     for k,case in board["cases"].items():
         case["status"] = case_status(case)
@@ -412,16 +447,45 @@ def collect(root, remote=False, welcome=False):
             repo = scope.split("@")[0]
             for path in diff["files"]:
                 if any(fnmatch.fnmatchcase(path, p) for p in node.get("watch", {}).get(repo, [])):
-                    covered.add((scope, path))
                     node["hits"].append(repo + "/" + path)
         states = [c["status"] if c["phase"] == "ready" else "unverified"
                   for c in board["cases"].values() if c["node"] == idx]
         if node["hits"]:
             states.append("stale")
         node["status"] = aggregate(states)
-    board["unmapped"] = [s + "/" + p for s, d in board["scans"].items()
-                         for p in d["files"] if (s, p) not in covered]
+    board["unmapped"] = [s + "/" + p for s, d in board["scans"].items() for p in d["files"]
+                         if not any(fnmatch.fnmatchcase(p, w) for w in watches.get(s.split("@")[0], ()))]
+    board["selection"] = selection.propose(board, cfg, advice, frozen if not targets else None)
+    board["selection"]["observedRuns"] = len(history)
+    if frozen:
+        board["frozen"] = frozen
     return board
+
+
+def plan(root, *, baseline=None, targets=None, advice=None, freeze=False, label="", online=False):
+    """Pin a replay to a trusted prior workspace copy, never to the current checkout."""
+    if baseline is not None and (not targets or not (Path(baseline) / storage.NAME).is_file()):
+        raise ValueError("Replay requires an existing workspace copy and pinned targets")
+    data = collect(baseline or root, online, targets=targets, advice=advice)
+    result = dict(data["selection"], label=label, replay=bool(targets))
+    with storage.connect(root, write=freeze) as db:
+        if workflow.identity(db) != result["workspace"]:
+            raise ValueError("Different workspace")
+        if not baseline and (storage.latest(db) != result["revision"] or
+                             db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] != result["observedRuns"]):
+            raise ValueError("Selection changed")
+        if freeze:
+            return selection.freeze(db, result)
+    return result
+
+
+def compare_plan(root, request):
+    with storage.connect(root, write=True) as db:
+        result = selection.compare(db, request)
+        frozen = selection.latest(db)
+        storage.insert(db, "scans", dict(at=storage.timestamp(), fingerprint=selection.PREFIX+frozen["id"]),
+                       {"plan": dict(frozen, comparison=result)})
+    return result
 
 
 def brief(board):
@@ -429,6 +493,8 @@ def brief(board):
     out = {"title": board["title"], "cases": {}, "unmapped": len(board["unmapped"]),
            "revision": board.get("revision"), "schema": storage.SCHEMA}
     out["workspace"] = board.get("workspace")
+    if "selection" in board:
+        out["selection"] = board["selection"]["counts"]
     out["reviews"] = {p["id"]:{k:v for k,v in p["reviewState"].items() if k!="log"}
                       for p in board["flow"] if "reviewState" in p}
     for key, case in board["cases"].items():
@@ -593,13 +659,24 @@ def serve(root, port, remote=False, interval=20, welcome=False):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("project", type=Path)
-    cli.add_argument("action", choices=["serve", "scan", "configure", "record", "summary", "backup", "export", "register", "progress"])
+    cli.add_argument("action", choices=["serve", "scan", "configure", "record", "summary", "backup", "export", "register", "progress", "plan", "compare"])
     cli.add_argument("--directory",type=Path)
+    cli.add_argument("--baseline", type=Path, help="Trusted earlier workspace copy")
+    cli.add_argument("--target", action="append", metavar="REPO=FULL_SHA")
+    cli.add_argument("--advice", action="store_true", help="Read snapshot-bound suggestions on stdin")
+    cli.add_argument("--freeze", action="store_true", help="Save a plan in the current SQLite workspace")
+    cli.add_argument("--label", default="")
     cli.add_argument("--online", action="store_true", help="opt in to gh read requests")
     cli.add_argument("--welcome", action="store_true", help="show setup page while waiting for cases")
     cli.add_argument("--port", type=int, default=0)
     args = cli.parse_args()
-    if args.action == "serve":
+    if args.action == "plan":
+        print(dump(plan(args.project, baseline=args.baseline, online=args.online, freeze=args.freeze,
+                        targets=dict(x.split("=", 1) for x in args.target) if args.target else None,
+                        advice=json.load(sys.stdin) if args.advice else None, label=args.label)))
+    elif args.action == "compare":
+        print(dump(compare_plan(args.project, json.load(sys.stdin))))
+    elif args.action == "serve":
         serve(args.project, args.port, args.online, 120 if args.online else 20, args.welcome)
     elif args.action == "backup":
         with storage.connect(args.project) as db:

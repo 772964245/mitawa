@@ -105,6 +105,12 @@
     button("dismiss");
     button("lane","accepted");
     check(!el("#modal").innerText.includes("断网重启后阅读"),"failed case leaked into accepted");
+    button("dismiss");
+    button("selection");
+    contains("#modal", "增量验收");
+    contains("#modal", "当前工作区");
+    check(el("#modal .planRows details"), "missing selection reasons");
+    button("dismiss");
     document.body.dataset.smoke = "passed";
   } catch (error) {
     document.body.dataset.failure = String(error);

@@ -47,6 +47,21 @@ implementation, executable tests or a migration while awaiting approval.
   the affected flow when coverage is uncertain. Keep stale results visible until
   rerun. Do not copy previous passes to a new commit.
 
+## Incremental selection
+
+1. Run `board.py <project> plan` after confirming the workspace. Check the snapshot,
+   changes, missing evidence and uncovered paths. Use the same flags throughout.
+   Resolve changed callers, shared state and cross-platform entry points only as needed.
+2. Return bounded advice on stdin to `plan --advice --freeze` with snapshot and items
+   keyed by case ID, each containing action and reason (see README). Never use a
+   reference list or later results to tune a replay. Explain any visible context bias.
+   The program keeps hard requirements and rejects stale advice. Without Codex, use
+   `plan --freeze` and retain unresolved candidates. Do not silently relax the plan.
+3. Save the frozen ID before running checks. Compare with `compare` on stdin using
+   id and reference. Distinguish reference omissions from missed failures. Report
+   unknowns, sample proposed reuse, and widen after a missed failure. Do not run
+   every expensive check on every PR. Keep normal CI and independent calibration.
+
 ## Evidence and storage
 
 1. Use the private project directory containing mitawa.sqlite3. Run

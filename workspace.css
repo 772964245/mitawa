@@ -39,3 +39,20 @@
 @media(max-width:800px){#context{max-width:calc(100% - 20px)}#source{display:none}.brand{gap:4px}}
 @container (max-width:900px){#hint,#mini{display:none}}
 @container (max-width:635px){#context{top:9px;left:10px;max-width:calc(100% - 20px)}#filters{left:10px;right:auto;top:60px}#tools{max-width:96%;overflow-x:auto}#tools button{padding:5px}}
+
+
+#library .planLink{background:#edf3ff;color:#274cbb;font-weight:600;gap:8px;margin-bottom:10px}
+.planLink .chev{margin-left:auto}
+.planDialog{width:min(740px,94vw);font-size:14px}
+.planDialog .planTabs{display:inline-flex;margin:12px 0}
+.planDialog .note{font-size:13px;margin:6px 0}
+.planStats{display:grid;grid-template-columns:repeat(4,1fr);padding:16px 8px;background:#f4f7fc;border-radius:12px;margin:12px 0}
+.planStats div{text-align:center;color:#536581;font-size:12px}
+.planStats strong{display:block;color:#182941;font-size:23px}
+.planStats div:first-child strong{color:#315bea}
+.planGroups{display:flex;flex-wrap:wrap;gap:4px;padding-top:12px}
+.planGroups button{font-size:12px;background:#f4f6fb;padding:6px 9px}
+.planGroups button.active{background:#315bea;color:white}
+.planRows summary{font-size:14px;cursor:pointer}
+.planTag{display:inline-block;width:70px;font-size:12px;color:#3154ae}
+.planCompare{background:#f5f8ff}
