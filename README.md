@@ -192,6 +192,8 @@ Use the top-left switcher, expand a module and search for a step. Search results
 
 Open a requirement and choose **版本与方案**. Preview editions without changing the decision. **确认按此版开发** selects the scope for implementation. Return to Codex and ask it to continue. No model is polling in the background. Further edits stay in the same edition unless the user chooses **另存为新版本**. Changes to agreed behaviour need a fresh decision for affected cases. **移入回收站** pauses the whole requirement and retains its records. Restore requires review. The sidebar separates planning and implementation from verification and current passes. A static HTML export cannot submit decisions.
 
+Editing, adding or removing a page’s shared `document` requires a new decision for that page. Previous results stay in history. After approval, mark affected cases ready and verify them against the new text. A change to a single step only affects cases referencing that step. Keep step-specific rules on the step.
+
 #### Adapter contract
 
 Set `review=True` on a new page. Optional page fields include `module`, `policy` (shared rules), `decisions`, `document` and `source`. Put step rules in logic descriptions and reference those steps in cases. Use `previews` keyed by `web` and `h5` with `src` (image data URL) and `label`. Use a separate stable case ID per required platform and set `platform` on the case. Keep the existing IDs in `storage.project(db)`. Existing pages retain their original evidence workflow.
