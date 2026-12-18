@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 import board
-import storage
+from backend import storage
 
 
 class LayoutTests(unittest.TestCase):

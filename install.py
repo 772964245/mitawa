@@ -3,10 +3,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent
+from backend.distribution import SKILL_FILES as FILES, SOURCE
+
 NAME = "mitawa"
-FILES = ("SKILL.md", "agents/openai.yaml", "board.py", "storage.py", "workflow.py", "selection.py", "triage.py", "recap.py", "recap.js", "recap.css", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html",
-         "service.py", "welcome.html", "demo.py", "README.md", "README.zh-CN.md")
 
 
 def install(home):
@@ -19,9 +18,7 @@ def install(home):
         staged = Path(tmp) / NAME
         for name in FILES:
             src = SOURCE / name
-            if src.is_symlink() or not src.is_file() or src.resolve().parent not in (
-                SOURCE, SOURCE / "agents"
-            ):
+            if not src.is_file() or src.resolve() != src or not src.is_relative_to(SOURCE):
                 raise ValueError(f"Expected a local distribution file at {src}")
             dest = staged / name
             dest.parent.mkdir(parents=True, exist_ok=True)

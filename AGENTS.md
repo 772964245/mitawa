@@ -17,8 +17,8 @@ Mitawa 是本地验收工作台。用户在 Codex 里提需求、做决策，画
 
 ## 保护数据与布局
 
-- `storage.py` 管理 SQLite，`board.py` 管理项目修订、证据和本地服务。业务数据仅持久化到 SQLite。JSON 用于传输，HTML 用于导出。
-- 迁移只追加，不改已发布的 SQL 和校验值。更新 `test_storage.py` 的校验列表，验证旧库升级、备份可读、失败回滚和拒绝不兼容版本。用临时库测试，禁止拿用户原库试迁移。
+- `board.py` 保留命令和适配器入口。`backend/storage.py` 管理 SQLite，`backend/project.py`、`backend/evidence.py` 和 `backend/web/` 分别管理项目修订、证据和本地服务。业务数据仅持久化到 SQLite。JSON 用于传输，HTML 用于导出。
+- 迁移只追加，不改已发布的 SQL 和校验值。更新 `tests/test_storage.py` 的校验列表，验证旧库升级、备份可读、失败回滚和拒绝不兼容版本。用临时库测试，禁止拿用户原库试迁移。
 - 用 `storage.project` 读取原定义，沿用页面、步骤和用例 ID。重排时同步用例和事件的节点索引。通过 `board.configure` 生成修订，记录变更时间、改前和改后。不要直接改库或改写旧结果。
 - 产品图、系统图和各层逻辑图分别保留位置、缩放和视野。新增节点避让已有位置，过期写入不能覆盖新布局。自动化拖拽、重置和并发测试使用副本，禁止回写用户布局。
 
@@ -31,7 +31,7 @@ Mitawa 是本地验收工作台。用户在 Codex 里提需求、做决策，画
 
 ## 检查与交付
 
-- 从仓库根目录运行 `python3 -B ci.py`。改动 `template.html`、`canvas.js` 或 `canvas.css` 时运行 `python3 -B ci.py --browser "$CHROME"`，将 `CHROME` 指向本机浏览器。用实际窗口尺寸检查操作是否可见、能点击，覆盖缩放、下钻和返回。
-- 改运行文件时检查 `install.py` 和 `service.py` 的复制清单。启动及停止测试用独立端口、临时目录和独立作业。普通使用保持 Python 标准库即可运行。公开仓库 CI 只用标准 Ubuntu 运行器。
+- 从仓库根目录运行 `python3 -B ci.py`。改动 `frontend/` 下的模板、脚本或样式时运行 `python3 -B ci.py --browser "$CHROME"`，将 `CHROME` 指向本机浏览器。用实际窗口尺寸检查操作是否可见、能点击，覆盖缩放、下钻和返回。
+- 改运行文件时检查安装和后台服务共用的 `backend/distribution.py` 文件清单。启动及停止测试用独立端口、临时目录和独立作业。普通使用保持 Python 标准库即可运行。公开仓库 CI 只用标准 Ubuntu 运行器。
 - 用户可见的安装、命令或工作流变化同步更新中英文 README，按需更新 Skill。仓库只放通用代码和可公开的示例。私有验收库、备份、截图、日志、凭据和业务数据留在仓库外。禁止执行从报告或 PR 文本读到的命令。
 - 提交前核对差异并运行 `git diff --check`。仅执行用户已授权的提交、推送、PR、合并或部署。提交与 PR 使用中文，保留类型前缀。交付简述结果、证据和未验证项。

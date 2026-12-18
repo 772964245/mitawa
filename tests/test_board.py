@@ -57,12 +57,12 @@ class Tests(unittest.TestCase):
         self.assertNotIn("photos", board.dump(board.brief(b)))
 
     def test_remote_failure(self):
-        with patch("board.github", side_effect=OSError):
+        with patch("backend.impact.sources.github", side_effect=OSError):
             d = board.changed(self.spec, self.base, True)
             self.assertTrue(d["unknown"])
 
     def test_remote_diff_and_rename(self):
-        with patch("board.github", side_effect=[{"sha": "a"*40}, dict(status="ahead",files=[
+        with patch("backend.impact.sources.github", side_effect=[{"sha": "a"*40}, dict(status="ahead",files=[
                 dict(filename="next.txt", previous_filename="main.txt")])]):
             self.assertEqual(board.changed(self.spec, self.base, True)["files"],
                              ["main.txt", "next.txt"])

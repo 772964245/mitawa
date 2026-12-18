@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import board
-import storage
+from backend import storage
 
 
 class StoreTests(unittest.TestCase):

@@ -4,7 +4,7 @@ import subprocess
 from collections import Counter
 from functools import lru_cache
 
-import storage
+from . import storage
 
 SHA = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 SLUG = re.compile(r"[\w-]+/[\w-][\w.-]*")

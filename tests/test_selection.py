@@ -5,8 +5,7 @@ import subprocess
 import unittest
 
 import board
-import storage
-import workflow
+from backend import storage, workflow
 
 
 class SelectionTests(unittest.TestCase):

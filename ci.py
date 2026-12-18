@@ -14,7 +14,7 @@ import board
 def check_page(path):
     html = path.read_text(encoding="utf-8")
     scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-    if not scripts or re.search(r"__(VERSION|CONFIG|BOARD|LAYOUT)__", html):
+    if not scripts or re.search(r"__(VERSION|CONFIG|BOARD|LAYOUT|NAV|\([\w./-]+\))__", html):
         raise ValueError(f"Incomplete page: {path.name}")
     for script in scripts:
         subprocess.run(["node", "--check"], input=script, text=True, check=True)
@@ -22,7 +22,7 @@ def check_page(path):
 
 def check_browser(path, executable):
     page = path.read_text(encoding="utf-8")
-    probe = Path("test_canvas_browser.js").read_text(encoding="utf-8")
+    probe = Path("tests/test_canvas_browser.js").read_text(encoding="utf-8")
     test_page = path.with_name("browser-test.html")
     test_page.write_text(page.replace("</body>", "<script>" + probe + "</script></body>"),
                          encoding="utf-8")
@@ -45,7 +45,7 @@ def main():
     for path in Path(".").rglob("*.py"):
         if not any(part.startswith(".") for part in path.parts):
             compile(path.read_bytes(), str(path), "exec")
-    suite = unittest.defaultTestLoader.discover(".")
+    suite = unittest.defaultTestLoader.discover("tests", top_level_dir=".")
     if not suite.countTestCases() or not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
         raise SystemExit("Unit tests failed or missing")
     with tempfile.TemporaryDirectory() as tmp:
