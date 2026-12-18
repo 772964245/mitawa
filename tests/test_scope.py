@@ -2,8 +2,8 @@
 import unittest
 
 import board
-import storage
-import test_recap
+from backend import storage
+from . import test_recap
 
 
 class ScopeTests(unittest.TestCase):

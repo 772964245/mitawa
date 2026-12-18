@@ -208,6 +208,14 @@ python3 -B service.py enable
 
 在下载目录执行 `python3 -B -m unittest -v` 可以验证工作台和安装器。测试只使用临时目录。
 
+## 源码目录
+
+- `backend/` 管理项目修订、验收证据、评审流程、SQLite 和画布快照。其中 `impact/` 负责 Git 比对和选测，`web/` 负责 HTML 渲染和本地 HTTP 服务。
+- `frontend/` 按画布、工作区、交付回顾组织脚本和样式。独立页面按 `template.html` 中的顺序嵌入资源。新增运行文件时同步更新 `backend/distribution.py`，安装和后台启动共用这份清单。
+- `examples/` 存放阅读清单示例，`tests/` 存放 Python 测试和浏览器交互检查。
+
+命令仍从仓库根目录运行。适配器可用 `import board` 和 `from backend import storage, workflow`。
+
 ## 开发者检查
 
 在源码目录执行 `python3 -B ci.py`。准备 Python 3.9+、Git 和 Node.js 20+。检查会在内存中编译 Python，运行单元测试，生成欢迎页和演示页，再检查页面里的 JavaScript 语法。普通使用无需 Node.js。测试模拟 macOS 后台管理，不会改动登录设置。

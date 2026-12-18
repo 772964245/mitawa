@@ -2,13 +2,15 @@ import contextlib
 import io
 from pathlib import Path
 import plistlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import board
 import install
-import service
+from backend import service
 
 
 class ServiceTests(unittest.TestCase):
@@ -32,8 +34,8 @@ class ServiceTests(unittest.TestCase):
             else:
                 self.fail(action)
 
-        for mock in (patch("service.launchctl", side_effect=ctl),
-                     patch("service.socket.socket"), patch.object(self.app, "ready", return_value=True)):
+        for mock in (patch("backend.service.launchctl", side_effect=ctl),
+                     patch("backend.service.socket.socket"), patch.object(self.app, "ready", return_value=True)):
             mock.start()
             self.addCleanup(mock.stop)
 
@@ -75,18 +77,18 @@ class ServiceTests(unittest.TestCase):
     def test_stop_reports_timeout_if_job_remains_loaded(self):
         self.manage("enable")
         with patch.object(self.app, "loaded", return_value=True), \
-                patch("service.time.monotonic", side_effect=[0, 60]):
+                patch("backend.service.time.monotonic", side_effect=[0, 60]):
             with self.assertRaisesRegex(RuntimeError, "still loaded"):
                 self.manage("stop")
         self.assertTrue(self.app.enabled())
 
     def test_port_collision_and_failed_start(self):
-        with patch("service.socket.socket") as sock:
+        with patch("backend.service.socket.socket") as sock:
             sock.return_value.__enter__.return_value.bind.side_effect = OSError("busy")
             with self.assertRaisesRegex(RuntimeError, "Cannot bind"):
                 self.manage("enable")
         self.assertFalse(self.running)
-        with patch("service.time.monotonic", side_effect=[0, 31, 31]):
+        with patch("backend.service.time.monotonic", side_effect=[0, 31, 31]):
             with self.assertRaisesRegex(RuntimeError, "not ready"):
                 self.manage("enable")
         self.assertFalse(self.running)
@@ -101,11 +103,13 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.running)
 
     def test_installed_runtime_and_welcome(self):
-        with patch("service.SOURCE", install.install(self.home)):
+        with patch("backend.service.SOURCE", install.install(self.home)):
             self.manage("enable")
-        for name in ("board.py", "storage.py", "workflow.py", "selection.py", "triage.py", "recap.py", "recap.js", "recap.css", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
+        for name in service.RUNTIME_FILES:
             self.assertEqual((self.app.runtime / name).read_bytes(),
                              (service.SOURCE / name).read_bytes())
+        self.assertEqual({p.relative_to(self.app.runtime).as_posix()
+                          for p in self.app.runtime.rglob("*") if p.is_file()}, set(service.RUNTIME_FILES))
         root = self.app.state
         first = board.refresh(root, welcome=True)
         page = (root / "index.html").read_text()
@@ -119,14 +123,18 @@ class ServiceTests(unittest.TestCase):
         board.configure(root, dict(
             title="Demo", flow=[dict(name="Save")],
             cases=dict(save=dict(name="Save article", expect="saved", watch={}))))
-        self.assertNotEqual(first, board.refresh(root, welcome=True))
+        # Run the copied viewer in the same isolated Python mode as launchd.
+        command = [sys.executable, "-I", "-B", str(self.app.runtime / "board.py"), str(root), "export"]
+        exported = subprocess.check_output(command, cwd=self.home, text=True).strip()
+        self.assertNotEqual(first, exported)
+        self.assertEqual(exported, board.refresh(root, welcome=True))
         self.assertEqual(board.brief(board.collect(root))["cases"]["save"]["status"],
                          "unverified")
 
 
 class StartupTests(unittest.TestCase):
     def test_slow_initial_render_and_invalid_version(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("service.http.client.HTTPConnection") as factory:
+        with tempfile.TemporaryDirectory() as tmp, patch("backend.service.http.client.HTTPConnection") as factory:
             app = service.Service(Path(tmp), 42)
             app.state.mkdir(parents=True)
             (app.state / "mitawa.sqlite3").touch()

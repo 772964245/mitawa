@@ -2,9 +2,8 @@
 import unittest
 
 import board
-import storage
-import test_scope
-import workflow
+from backend import storage, workflow
+from . import test_scope
 
 
 class TriageTests(unittest.TestCase):

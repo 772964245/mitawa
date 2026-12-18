@@ -4,9 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mitawa</title>
-<style>__(canvas.css)__
-__(workspace.css)__
-__(recap.css)__</style>
+<style>__(canvas/canvas.css)__
+
+__(workspace/workspace.css)__
+
+__(recap/recap.css)__
+</style>
 </head>
 <body>
 <header>
@@ -43,9 +46,26 @@ __(recap.css)__</style>
 const initialLayout=__LAYOUT__;
 const userView=__NAV__;
 const data=__BOARD__, version="__VERSION__";
-__(canvas.js)__
-__(workspace.js)__
-__(recap.js)__
+__(canvas/ui.js)__
+__(canvas/state.js)__
+__(canvas/layout.js)__
+__(canvas/graph.js)__
+__(canvas/navigation.js)__
+__(canvas/panel.js)__
+__(canvas/dialogs.js)__
+__(canvas/interactions.js)__
+
+__(workspace/navigation.js)__
+__(workspace/lanes.js)__
+
+__(workspace/review.js)__
+__(workspace/actions.js)__
+
+
+__(workspace/plan.js)__
+
+__(recap/recap.js)__
+
 startCanvas();
 </script>
 </body></html>

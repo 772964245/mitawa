@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import stat
 
-import storage
+from .. import storage
 
 
 SPECIAL = {"must", "related", "candidate", "expand"}

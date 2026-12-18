@@ -163,13 +163,13 @@ case, versions (repository keys to full tested Git SHAs), headline, status
 (pass/fail/blocked), checks (arrays of status/label/description, including
 warn for non-blocking observations). Optional fields include input, seconds,
 at, details, cols, rows, photos (label and base64 image data URL in src).
-See demo.py. Report import trusts the external producer. Do not import data
+See `examples/reading_list.py`. Report import trusts the external producer. Do not import data
 from untrusted sources. Versions for dirty source trees need a separate
 snapshot. A commit SHA alone cannot certify uncommitted changes.
 
 ## Canvas data
 
-The original indexed flow still works. For a branching canvas, use the example in `demo.py` as a reference. All assets are embedded in the generated snapshot.
+The original indexed flow still works. For a branching canvas, use the example in `examples/reading_list.py` as a reference. All assets are embedded in the generated snapshot.
 
 - Give each flow entry a unique string `id`, a `name`, optional `desc`, grid coordinates `x` and `y`, and an optional `image` data URL. Use `next: [["target-id", "label"]]` for transitions within this level. Use an empty array at a terminal. Omitting `next` keeps sequential navigation.
 - Put steps in the page's `logic` array. Use unique IDs within the page, the same edge format, optional `kind: "decision"`, and nested `children` arrays. Keep each edge within its sibling list.
@@ -318,8 +318,8 @@ schemas are rejected. Stop the service before recovery. Copy the backup
 to a fresh directory as `mitawa.sqlite3` and check its summary with a compatible
 version before restarting. Keep backups private.
 
-Contributors must append migrations in `storage.py`. Keep existing statements
-and checksums unchanged. Extend the pinned list and tests in `test_storage.py`
+Contributors must append migrations in `backend/storage.py`. Keep existing statements
+and checksums unchanged. Extend the pinned list and tests in `tests/test_storage.py`
 for each new migration. Database schema versions, project revisions and tested
 Git SHAs have separate meanings.
 
@@ -345,6 +345,14 @@ single-user machine. It serves the dashboard, version and an in-memory board res
 Reports, browser captures, commit metadata and filenames can contain private
 information. Do not publish them. No cloud sync, production credentials,
 automatic releases or user data are required.
+
+## Source layout
+
+- `backend/` contains project revisions, evidence, workflow, SQLite and board snapshots. `impact/` handles Git comparisons and test selection. `web/` renders HTML and serves the local viewer.
+- `frontend/` groups scripts and styles by canvas, workspace and delivery recap. `template.html` sets their order in the standalone page. List new runtime files in `backend/distribution.py` for both installation and background use.
+- `examples/` contains the reading-list demo. `tests/` holds the Python tests and browser checks.
+
+Run commands from the repository root. Adapters can use `import board` and `from backend import storage, workflow`.
 
 ## Contributor checks
 
