@@ -201,6 +201,57 @@
     button("lane","accepted");
     contains("#modal","沿用验收");
     button("dismiss");
+    begin("insight");
+    const snapshot=JSON.stringify([data,initialLayout,userView,view,selected]);
+    button("insight");
+    contains("#modal","30 秒简报");
+    contains("#modal","需要重验");
+    button("insight-read");
+    button("insight-recall");
+    contains("#modal","你记住了什么");
+    button("insight-answer");
+    button("insight-back");
+    button("insight-mode","map");
+    const definitions=[{question:"Check",rules:[
+      {name:"One",cases:[sampleKey,sampleKey,"missing-key"]},
+      {name:"Duplicate",cases:[sampleKey]}]}];
+    const index=insightModel.catalogue(cases,flow,definitions);
+    check(index[0].rules.length===1&&index[0].rules[0].keys.length===1,"stale or duplicate key");
+    const listed=index.flatMap(g=>g.rules.flatMap(r=>r.keys));
+    check(listed.length===cases.length&&cases.every(([k])=>listed.includes(k)),"unassigned cases lost");
+    check(!insightModel.catalogue([],[],definitions).length,"empty project");
+    check(!insightModel.topics([],[],[]).length,"empty digest");
+    button("insight-search");
+    const query=el("#ixQuery");
+    query.value=sampleKey;
+    query.dispatchEvent(new Event("input"));
+    button("insight-case",sampleKey);
+    contains(".ixProof",current.expect);
+    check(document.querySelectorAll(".ixProof>details").length===current.history.length+1,"missing history");
+    el(".ixProof .handoff").click();
+    check(el(".copyArea textarea").value.includes(sampleKey),"handoff missing case");
+    button("insight-back");
+    check(el("#ixQuery").value===sampleKey,"lost search on return");
+    button("insight-case",sampleKey);
+    button("insight-try");
+    button("insight-event","edit");
+    contains(".ixScene h2","沿用验收");
+    for(const action of ["fail","manual","skip","edit"]){
+      button("insight-event",action);
+      contains(".ixScene h2","需要重验");
+    }
+    button("insight-event","pass");
+    contains(".ixScene h2","通过");
+    button("insight-event","criteria");
+    contains(".ixScene h2","需要重验");
+    button("insight-undo");
+    contains(".ixScene h2","通过");
+    button("insight-reset");
+    contains(".ixScene h2","沿用验收");
+    check(insightModel.simulate({status:"unverified"},["edit","skip"]).state==="unverified","invented pass");
+    check(insightModel.simulate({status:"fail"},["manual"]).reaccept,"manual erased failure");
+    button("dismiss");
+    check(JSON.stringify([data,initialLayout,userView,view,selected])===snapshot,"insight changed canvas");
     completed.push(section);
     document.body.dataset.smoke = "passed";
   } catch (error) {

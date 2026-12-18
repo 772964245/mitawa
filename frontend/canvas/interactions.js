@@ -169,6 +169,7 @@ if(location.protocol==="http:"){
       const response=await fetch("version",{cache:"no-store"});
       const v=await response.text();
       if(!response.ok||v==="error")throw Error();
+      if(v!==version&&modal.open&&modal.classList.contains("insight"))projectInsight.changed();
       if(v!==version&&!modal.open&&!drag&&!pinch&&!queue.length&&!saveTimer){saveNavigation();location.reload()}
       else if(!data.demo)$("source").textContent="本地同步";
     }catch{$("source").textContent="同步中断"}
