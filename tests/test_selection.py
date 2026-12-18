@@ -82,7 +82,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(p["items"]["b"]["action"], "related")
         p = self.plan(advice=self.advice("a", "reuse"))
         self.assertEqual(p["items"]["a"]["action"], "candidate")
-        self.assertEqual(board.collect(self.root)["cases"]["a"]["status"], "stale")
+        self.assertEqual(board.collect(self.root)["cases"]["a"]["status"], "retained")
 
     def test_changed_rules_and_direct_dependencies_win(self):
         self.cfg["impact"] = {"direct": {"a": {"app": ["shared"]}}, "edges": {"a": ["b"]}}

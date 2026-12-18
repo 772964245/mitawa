@@ -5,8 +5,8 @@ import subprocess
 
 from . import recap, storage, workflow
 from .impact import selection, triage as routing
-from .impact.sources import changed, git
-from .project import rule_signature
+from .impact.sources import changed, git, worktree_id
+from .project import rule_signature, test_scope
 from .serialization import signature
 
 
@@ -18,21 +18,59 @@ def aggregate(states):
     for status in ("fail", "blocked", "stale"):
         if status in values:
             return status
+    if "retained" in values and values <= {"pass", "manual", "retained"}:
+        return "retained"
+    if "manual" in values and values <= {"pass", "manual"}:
+        return "manual"
     return "pass" if values == {"pass"} else "partial"
 
 
-def case_status(case):
+def case_status(case, *, obsolete=()):
+    """Derive acceptance independently of which checks the planner selects."""
     if not case["history"]:
         return "unverified"
     latest = case["history"][0]
-    if latest["status"] != "pass":
-        return latest["status"]
-    if case["hits"] or case["alerts"]:
+    if latest["status"] == "fail":
+        return "fail"
+    if case.get("criteriaChanged"):
         return "stale"
-    checks = latest.get("checks", [])
-    if not checks or any(row[0] != "pass" for row in checks):
-        return "partial"
-    return "pass"
+    unmatched = case["alerts"] or (case["hits"] and not (case.get("testedWorktree") or case.get("unchangedInputs")))
+    # A blocked run or a warning is not a new verdict. Look back only within
+    # the same edition (filtered by collect), contract and rules.
+    observed = None
+    for row in case["history"]:
+        if row.get("revision") in obsolete or row.get("contract") != case.get("contract") or row.get("rules") != case.get("rules"):
+            break
+        if row["status"] == "fail":
+            if not observed:
+                case["failedRun"] = row["run"]
+                return "fail"
+            break
+        if row["status"] != "pass" or not row.get("checks") or any(c[0] != "pass" for c in row["checks"]):
+            continue
+        if recap.details(row).get("automated") is False:
+            case.setdefault("manualRun", row["run"])
+        elif not observed:
+            observations = row.get("observations") or {}
+            if any(observations.get(s, [None])[0] != "pass" for s in case["steps"]):
+                # Legacy case-level checks cannot establish per-step coverage
+                # for a different version or supersede an earlier failure.
+                if row is latest and not unmatched:
+                    case["caseOnly"] = True
+                continue
+            observed = row
+        if observed and case.get("manualRun"):
+            break
+    if case.get("manualRun") and (unmatched or observed is not latest):
+        return "manual"
+    if observed:
+        if unmatched or observed is not latest:
+            case["retainedRun"] = observed["run"]
+            return "retained"
+        return "pass"
+    if case.get("caseOnly"):
+        return "pass"
+    return "blocked" if latest["status"] == "blocked" else "partial"
 
 
 def collect(root, remote=False, welcome=False, *, targets=None, advice=None, triage=False):
@@ -40,7 +78,8 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
         cfg = storage.project(db)
         revision = storage.latest(db)
         history = storage.runs(db)
-        reviews = workflow.states(db, cfg, history) if cfg else {}
+        obsolete = {}
+        reviews = workflow.states(db, cfg, history, obsolete=obsolete) if cfg else {}
         workspace = workflow.identity(db)
         serial, request = selection.request_state(db) if not targets else (0, {})
         frozen = selection.latest(db)
@@ -92,6 +131,9 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
                                          expect=case["expect"], history=rows, hits=[], alerts=[])
         item["contract"] = signature(case)
         item["rules"] = rule_signature(cfg, case)
+        binding = policy.get("tests", {}).get(key)
+        if binding and binding["scope"] == test_scope(cfg, key) and key not in cfg.get("judgmentCases", []):
+            item["tests"] = binding["tests"]
         item["platform"] = case.get("platform","")
         item["steps"] = case.get("steps", [])
         item["input"] = case.get("input", "")
@@ -116,6 +158,9 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
             item["alerts"].append("验收定义改变")
         if last.get("rules") != item["rules"]:
             item["alerts"].append("页面逻辑改变")
+        item["criteriaChanged"] = bool(item["alerts"])
+        local, inputs = {}, {}
+        same_target = True
         for repo, patterns in case["watch"].items():
             rev = last["versions"].get(repo)
             if not rev:
@@ -126,16 +171,30 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
             if scope not in board["scans"]:
                 board["scans"][scope] = scan(repo, rev)
             diff = board["scans"][scope]
+            if last.get("inputs") and cfg["repos"][repo].get("working", True):
+                inputs[repo] = selection.input_digest(cfg, key, repo, diff)
+            if (diff.get("ref") != rev or diff.get("upstream", rev) != rev
+                    or diff.get("head", rev) != rev or diff.get("detached")):
+                same_target = False
             if diff.get("unknown"):
                 item["alerts"].append(repo + " 比对不完整")
+            elif diff.get("dirty"):
+                local[repo] = worktree_id(diff)
             direct = cfg.get("impact", {}).get("direct", {}).get(key, {}).get(repo, [])
             for path in diff["files"] + diff.get("ignored", []):
                 patterns_for_path = direct if path in diff.get("ignored", []) else patterns + direct
                 if (path in routes.get(key, {}).get(repo, []) or
                         any(fnmatch.fnmatchcase(path, p) for p in patterns_for_path)):
                     item["hits"].append(repo + "/" + path)
+        if last.get("worktrees"):
+            if same_target and local == last["worktrees"] and not item["alerts"]:
+                item["testedWorktree"] = True
+            elif same_target and inputs and inputs == last.get("inputs") and not item["alerts"]:
+                item["unchangedInputs"] = True
+            else:
+                item["alerts"].append("实测工作区快照已变化")
     for k,case in board["cases"].items():
-        case["status"] = case_status(case)
+        case["status"] = case_status(case, obsolete=obsolete.get(cfg["flow"][case["node"]]["id"], ()))
         review = reviews.get(cfg["flow"][case["node"]]["id"])
         phase = "ready"
         if review:
@@ -143,8 +202,9 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
             if review["trashed"]:
                 phase = "trash"
         case["phase"] = phase
+        case["reaccept"] = phase == "ready" and case["status"] in ("fail", "stale")
         case["lane"] = ("trash" if phase == "trash" else "todo" if phase != "ready" else
-                        "accepted" if case["status"] == "pass" else "verify")
+                        "accepted" if case["status"] in ("pass", "manual", "retained") else "verify")
     for idx, node in enumerate(board["flow"]):
         if node["id"] in reviews:
             node["reviewState"] = reviews[node["id"]]
@@ -159,8 +219,6 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
         node["hits"] = sorted(set(node["hits"]))
         states = [c["status"] if c["phase"] == "ready" else "unverified"
                   for c in board["cases"].values() if c["node"] == idx]
-        if node["hits"]:
-            states.append("stale")
         node["status"] = aggregate(states)
     board["unmapped"] = [s + "/" + p for s, d in board["scans"].items() for p in d["files"]
                          if not any(fnmatch.fnmatchcase(p, w) for w in watches.get(s.split("@")[0], ()))]
@@ -213,7 +271,22 @@ def brief(board):
             item["prs"] = sorted(set(item.get("prs", []) + item["delivery_prs"] + references(("tested",))))
         if case.get("assessment", {}).get("state") in ("waiting", "fail"):
             item["evidence_status"] = case["assessment"]["state"]
-        item.update(lane=board["cases"][key]["lane"], phase=board["cases"][key]["phase"])
-    out["sources"] = {k: {field: value for field, value in s.items() if field != "files"}
+        item.update(lane=case["lane"], phase=case["phase"])
+        if case.get("tests"):
+            item["tests"] = case["tests"]
+        if case.get("manualRun"):
+            item["manual_run"] = case["manualRun"]
+        if case.get("retainedRun"):
+            item["retained_run"] = case["retainedRun"]
+        if case.get("failedRun"):
+            item["failed_run"] = case["failedRun"]
+        if case["history"] and case["history"][0].get("worktrees"):
+            item["worktrees"] = case["history"][0]["worktrees"]
+    out["reaccept"] = sorted(k for k, c in board["cases"].items() if c["reaccept"])
+    out["missing_evidence"] = sorted(k for k, c in board["cases"].items()
+                                     if c["phase"] == "ready" and c["status"] in ("retained", "partial", "unverified"))
+    out["regression"] = sorted(set(board["selection"]["selected"]) | set(out["missing_evidence"]))
+    out["regression_unmapped"] = [k for k in out["regression"] if not board["cases"][k].get("tests")]
+    out["sources"] = {k: {field: value for field, value in s.items() if field not in ("files", "fileDigests")}
                       for k, s in board["scans"].items()}
     return out

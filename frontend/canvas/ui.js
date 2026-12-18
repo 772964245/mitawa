@@ -28,7 +28,7 @@ const op = (a,v="") => `data-op="${a}" data-key="${esc(v)}"`;
 function btn(a, value, body, title="", cls="") {
   return `<button ${op(a,value)} class="${cls}" ${title?`title="${esc(title)}" aria-label="${esc(title)}"`:""}>${body}</button>`;
 }
-const names = {impact:data.selection?.triage?"已分流":"影响待核",pass:"通过",fail:"失败",blocked:"受阻",unverified:"未验证",partial:"部分验证",stale:"待复测",warn:"待核"};
+const names = {retained:"沿用验收",manual:"人工已验收",pass:"通过",fail:"失败",blocked:"受阻",unverified:"未验证",partial:"部分验证",stale:"标准已变",warn:"待核"};
 const badge = s => `<span class="status ${esc(s)}">${esc(names[s]||"未验证")}</span>`;
 const image = x => /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[a-zA-Z0-9+/=]+$/.test(x||"") ? x : "";
 const date = x => String(x||"").replace("T"," ").slice(0,19);

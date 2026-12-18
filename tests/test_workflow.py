@@ -30,6 +30,79 @@ class ReviewTests(unittest.TestCase):
         board.record(self.root, dict(case="a", headline="saved", status="pass", versions={},
                                      checks=[["pass","saved","yes"]], **extra))
 
+    def test_typo_then_rule_change(self):
+        self.change("approve", edition=1)
+        self.change("ready", keys=["a"])
+        page = self.cfg["flow"][0]
+        for name in ("Saev", "Save"):
+            page["name"] = name
+            self.edit("a", "a")
+            self.assertFalse(self.state()["pending"])
+        self.assertIn("Saev → Save", board.render(self.root)[1])
+        self.edit("a", "Save only when signed in")
+        self.assertEqual(self.state()["pending"], ["a"])
+        with self.assertRaises(ValueError):
+            board.run_case(self.root, "a", {}, self.fail)
+
+    def test_draft_history_and_scope(self):
+        self.change("fork")
+        page = self.cfg["flow"][0]
+        page.update(name="Notes", desc="Select text to add a note", decisions="Keep drafts?",
+                    policy="Private", document="On timeout keep the editor open", source="Spec §4")
+        self.cfg["cases"]["a"]["input"] = "Timeout"
+        for text in ("Web", "Web and H5", "Save private note"):
+            self.edit("a", text)
+        state = self.state()
+        self.assertEqual(state["versions"], [1, 2])
+        self.assertEqual(len([v for v in state["log"] if v["action"] == "edit" and v["at"]]), 3)
+        html = board.render(self.root)[1]
+        for field in ("desc", "decisions", "document", "source", "policy"):
+            self.assertIn(page[field], html)
+        self.assertTrue(all(c["phase"] == "review" for c in board.collect(self.root)["cases"].values()))
+        self.assertIsNone(state["selected"])
+        self.assertNotIn("document", workflow.preview(self.root, "p", 1)["page"])
+        self.change("approve", edition=2)
+        self.change("ready", keys=["a"])
+        self.change("building", keys=["c"])
+        old = self.state()["ticket"]
+        page["name"] = "Corrected title"
+        self.edit("a", "Save private note")
+        self.assertFalse(self.state()["pending"])
+        self.edit("a", "Save shared note")
+        self.assertEqual(self.state()["pending"], ["a"])
+        self.assertEqual(self.state()["phases"]["c"], "building")
+        with self.assertRaises(storage.LayoutConflict):
+            self.run_a(ticket=old)
+        self.change("fork")
+        self.edit("a", "Share with team")
+        self.assertEqual(self.state()["versions"], [1, 2, 3])
+        self.assertIsNone(self.state()["selected"])
+        self.assertEqual(workflow.preview(self.root, "p", 2)["cases"]["a"]["expect"], "Save shared note")
+
+    def test_approval_does_not_hide_loss_and_late_report_stays_local(self):
+        other = self.root / "other"
+        board.configure(other, self.cfg)
+        self.change("approve", edition=1)
+        self.change("ready", keys=["a","b"])
+        ticket = self.state()["ticket"]
+        before = board.collect(other)
+        report = dict(case="a", status="fail", versions={}, ticket=ticket,
+                      headline="Note lost after refresh", checks=[["fail","restore","empty"]])
+        with self.assertRaises(storage.LayoutConflict):
+            board.record(other, report)
+        board.record(self.root, report)
+        self.assertEqual(before, board.collect(other))
+        data = board.collect(self.root)
+        self.assertEqual(self.state()["selected"], 1)
+        self.assertEqual(board.brief(data)["reaccept"], ["a"])
+        self.assertEqual(data["cases"]["b"]["status"], "unverified")
+        self.assertEqual(data["cases"]["a"]["history"][0]["headline"], report["headline"])
+        self.change("trash")
+        self.assertFalse(board.brief(board.collect(self.root))["cases"])
+        self.change("restore")
+        self.assertEqual(self.state()["pending"], ["a", "b", "c"])
+        self.assertEqual(board.collect(self.root)["cases"]["a"]["status"], "fail")
+
     def test_approve_older_and_preserve_versions(self):
         self.change("fork")
         self.edit("a", "new")
@@ -91,6 +164,13 @@ class ReviewTests(unittest.TestCase):
         self.run_a(ticket=self.state()["ticket"])
         case = board.collect(self.root)["cases"]["a"]
         self.assertEqual((case["lane"], len(case["history"])), ("accepted", 2))
+        page["document"] = "Editors only"
+        self.edit("a", "save")
+        self.change("approve", edition=1)
+        self.change("ready", keys=["a"])
+        board.record(self.root, dict(case="a", status="blocked", headline="offline",
+                                     versions={}, ticket=self.state()["ticket"]))
+        self.assertEqual(board.collect(self.root)["cases"]["a"]["status"], "blocked")
 
     def test_document_add_remove_and_unrelated_page(self):
         self.cfg["flow"].append(dict(id="other", name="Other", review=True))

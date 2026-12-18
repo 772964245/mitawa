@@ -86,6 +86,23 @@ class RecapTests(unittest.TestCase):
         self.record()
         self.assertFalse(self.data()["recap"]["app"][1]["gaps"])
 
+    def test_ci_does_not_cover_up_behavior_drift(self):
+        self.register()
+        self.cfg["deliveries"][1].update(ci=dict(sha=self.tip, result="success", run=10))
+        self.cfg["cases"]["a"]["expect"] = "Only the author can edit"
+        board.configure(self.root, self.cfg)
+        board.record(self.root, dict(case="a", versions={"app": self.tip}, status="fail",
+                     headline="Another user can edit", checks=[["fail","permissions","editable"]]))
+        data = self.data()
+        point = data["recap"]["app"][1]
+        self.assertEqual(point["ci"]["result"], "success")
+        self.assertEqual(point["changes"][0]["state"], "fail")
+        self.assertEqual(point["gaps"][0]["case"], "a")
+        self.assertEqual(data["cases"]["a"]["history"][0]["criteria"], "Only the author can edit")
+        self.record()
+        self.commit("Follow-up (#3)")
+        self.assertEqual(self.data()["cases"]["a"]["status"], "retained")
+
     def test_cold_start_and_local_change(self):
         self.assertFalse(self.data()["recap"]["app"])
         (self.repo / "untracked").write_text("new")
@@ -173,15 +190,15 @@ class RecapTests(unittest.TestCase):
                      headline="ok", checks=[["pass", "case", "ok"]], details="legacy"))
         self.assertEqual(self.data()["cases"]["a"]["pulls"], [])
 
-    def test_only_shared_path_with_prior_evidence_moves_to_impact(self):
+    def test_shared_path_with_prior_evidence_retains_acceptance(self):
         self.cfg["cases"]["b"] = dict(name="Other", expect="ok", watch={"app": ["entry"]})
         board.configure(self.root, self.cfg)
         self.record()
         (self.repo / "entry").write_text("shared change")
         b = self.data()
-        self.assertEqual(b["cases"]["a"]["lane"], "impact")
-        self.assertEqual(b["cases"]["a"]["status"], "stale")
-        self.assertEqual(board.brief(b)["cases"]["a"]["lane"], "impact")
+        self.assertEqual(b["cases"]["a"]["lane"], "accepted")
+        self.assertEqual(b["cases"]["a"]["status"], "retained")
+        self.assertEqual(board.brief(b)["cases"]["a"]["lane"], "accepted")
         self.assertEqual(b["cases"]["b"]["lane"], "verify")
         self.assertNotIn("a", b["selection"]["selected"])
         sha = self.commit("Shared change")
@@ -189,7 +206,7 @@ class RecapTests(unittest.TestCase):
         self.assertIn("a", replay["selected"])
         (self.repo / "outside").write_text("unknown")
         self.assertEqual(self.data()["selection"]["unknown"], ["app/outside"])
-        self.assertEqual(self.data()["cases"]["a"]["lane"], "impact")
+        self.assertEqual(self.data()["cases"]["a"]["lane"], "accepted")
 
     def test_shared_direct_risk_and_failure_cannot_be_deferred(self):
         self.cfg["cases"]["b"] = dict(name="Other", expect="ok", watch={"app": ["entry"]})
@@ -199,7 +216,9 @@ class RecapTests(unittest.TestCase):
         for policy in ({"direct": {"a": {"app": ["entry"]}}}, {"risk": {"app": ["entry"]}}):
             self.cfg["impact"] = policy
             board.configure(self.root, self.cfg)
-            self.assertEqual(self.data()["cases"]["a"]["lane"], "verify")
+            data = self.data()
+            self.assertIn("a", data["selection"]["selected"])
+            self.assertEqual(data["cases"]["a"]["lane"], "accepted")
         self.cfg["impact"] = {}
         board.configure(self.root, self.cfg)
         self.record("fail")
@@ -209,10 +228,12 @@ class RecapTests(unittest.TestCase):
         self.record(automated=False, decision="accepted")
         self.assertEqual(self.data()["cases"]["a"]["lane"], "verify")
 
-    def test_exclusive_path_and_rules_stay_in_verification(self):
+    def test_exclusive_path_selects_checks_but_only_changed_rules_reopen_acceptance(self):
         self.record()
         (self.repo / "entry").write_text("unique change")
-        self.assertEqual(self.data()["cases"]["a"]["lane"], "verify")
+        data = self.data()
+        self.assertIn("a", data["selection"]["selected"])
+        self.assertEqual(data["cases"]["a"]["lane"], "accepted")
         self.cfg["cases"]["b"] = dict(name="Other", expect="ok", watch={"app": ["entry"]})
         self.cfg["cases"]["a"]["expect"] = "new rule"
         board.configure(self.root, self.cfg)

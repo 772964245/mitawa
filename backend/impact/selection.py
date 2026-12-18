@@ -52,10 +52,18 @@ def validate(cfg):
             repo in known and isinstance(globs, list) and globs and
             all(isinstance(p, str) and p for p in globs) for repo, globs in patterns.items())
 
-    if (not isinstance(policy, dict) or set(policy) - {"direct", "boundaries", "edges", "routine", "risk", "ignore", "triage"}
+    if (not isinstance(policy, dict) or set(policy) - {"direct", "boundaries", "edges", "routine", "risk", "ignore", "triage", "tests"}
             or not keys(policy.get("routine", []))
             or not watches(policy.get("risk", {}), cfg.get("repos", {}))):
         raise ValueError("Invalid impact policy")
+    bindings = policy.get("tests", {})
+    if not isinstance(bindings, dict) or not bindings.keys() <= cases.keys():
+        raise ValueError("Invalid test bindings")
+    for binding in bindings.values():
+        if (not isinstance(binding, dict) or not isinstance(binding.get("scope"), str)
+                or not isinstance(binding.get("tests"), list) or not binding["tests"]
+                or not all(isinstance(t, str) and t.strip() for t in binding["tests"])):
+            raise ValueError("Expected reviewed scope and test IDs")
     ignored = policy.get("ignore", {})
     if not isinstance(ignored, dict) or any(
             repo not in cfg.get("repos", {}) or not isinstance(lines, list)
@@ -74,6 +82,24 @@ def validate(cfg):
 def matches(paths, patterns):
     return any(fnmatch.fnmatchcase(path, repo + "/" + pattern)
                for repo, globs in patterns.items() for pattern in globs for path in paths)
+
+
+def input_digest(cfg, key, repo, scan):
+    """Fingerprint only declared dependencies, including deleted files and risk overrides."""
+    from .triage import paths
+
+    policy = cfg.get("impact", {})
+    watch = cfg["cases"][key]["watch"][repo]
+    direct = policy.get("direct", {}).get(key, {}).get(repo, [])
+    risk = policy.get("risk", {}).get(repo, [])
+    routes = paths(cfg, key).get(repo, [])
+    ignore = policy.get("ignore", {}).get(repo, [])
+    files = {}
+    for path, value in scan.get("fileDigests", {}).items():
+        patterns = direct + risk + ([] if ignored_path(path, ignore) else watch)
+        if path in routes or any(fnmatch.fnmatchcase(path, p) for p in patterns):
+            files[path] = value
+    return digest([watch, direct, risk, routes, ignore, files])
 
 
 def ignored_path(path, rules):
@@ -173,11 +199,15 @@ def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0, tria
         direct = matches(paths + hits, policy.get("direct", {}).get(key, {}))
         if direct:
             reasons.append("直接依赖发生变化")
-        if last.get("status") == "fail":
+        if case["status"] == "fail":
             reasons.append("上次失败，需复测")
         if case["alerts"]:
             reasons.append("基线或规则需要复核")
-        mandatory = direct or last.get("status") == "fail" or bool(case["alerts"])
+        incomplete = case["status"] == "partial" or (
+            case["status"] == "retained" and case["retainedRun"] != last["run"])
+        if incomplete:
+            reasons.append("最近一次回归未完成")
+        mandatory = direct or case["status"] == "fail" or incomplete or bool(case["alerts"])
         if missing:
             reasons.append("缺少可比的仓库或基线")
         if unknown:
@@ -194,9 +224,13 @@ def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0, tria
         if case["phase"] != "ready":
             action = "todo"
             reasons.append("尚未提交验证 · " + case["phase"])
-        elif last.get("status") == "blocked":
+        elif last.get("status") == "blocked" and case["status"] != "fail":
             action = "blocked"
             reasons.append(last["headline"])
+        elif (case.get("testedWorktree") or case.get("unchangedInputs")) and case["status"] == "pass" and not replay:
+            action = "routine"
+            mandatory = False
+            reasons.append("当前工作区快照已实测" if case.get("testedWorktree") else "相同提交下关联文件内容未变")
         elif mandatory:
             action = "must"
         elif not last or missing or unknown or risky or not last.get("checks") or any(
@@ -212,8 +246,9 @@ def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0, tria
         else:
             action = "reuse"
             reasons.append("原证据通过，已登记依赖无命中")
+        previous = "fail" if case.get("failedRun") else last.get("status", "unverified")
         items[key] = dict(name=case["name"], action=action, local=action, reasons=reasons,
-                          hits=hits, base=base, target=targets, previous=last.get("status","unverified"),
+                          hits=hits, base=base, target=targets, previous=previous,
                           at=last.get("at",""), run=last.get("run",""), contract=case["contract"],
                           rules=case["rules"], phase=case["phase"], required=mandatory,
                           page=page["id"], document=digest(page.get("document")),
@@ -307,10 +342,6 @@ def review_keys(board, targets):
 def apply_scope(board, request, history):
     plan = board["selection"]
     selected = set(plan["selected"])
-    for key in plan["deferred"]:
-        case = board["cases"][key]
-        if case["hits"]:
-            case["lane"] = "impact"
     if request.get("scope"):
         targets = request["targets"]
         stale = (request["revision"] != plan["revision"] or plan["dirty"] or
@@ -321,18 +352,16 @@ def apply_scope(board, request, history):
         if not stale:
             for run in history[:max(0, len(history)-request["runCount"])]:
                 k = run["case"]
-                if k not in pending or run["versions"] != targets[k]:
+                if k not in pending or run["versions"] != targets[k] or run.get("worktrees"):
                     continue
                 case = board["cases"][k]
                 if (case["history"] and case["history"][0] is run
                         and run["revision"] == plan["revision"] and case["status"] in ("pass", "fail")):
                     pending.remove(k)
             selected.update(pending)
+            for k in pending:
+                board["cases"][k].update(lane="verify", requested=True)
         plan["manual"] = dict(scope=request["scope"], stale=stale, pending=sorted(pending))
-    for k in selected:
-        case = board["cases"][k]
-        case["lane"] = "verify"
-        case["requested"] = not plan.get("manual", {}).get("stale") and k in plan.get("manual", {}).get("pending", [])
     plan["selected"] = sorted(selected)
 
 
@@ -368,7 +397,7 @@ def compare(db, request):
     documents = {}
     for run in rows:
         k = run["case"]
-        if k not in items or not items[k]["target"] or plan["dirty"]:
+        if k not in items or not items[k]["target"] or plan["dirty"] or run.get("worktrees"):
             continue
         item = items[k]
         if (run["versions"] != item["target"] or run["contract"] != item["contract"]

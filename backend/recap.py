@@ -135,9 +135,9 @@ def enrich(board, cfg, git):
         for key, case in active.items():
             if name not in cfg["cases"][key]["watch"]:
                 continue
-            rows = [r for r in case["history"] if r["versions"].get(name) == sha]
+            rows = [r for r in case["history"] if not r.get("worktrees") and r["versions"].get(name) == sha]
             if not rows and head:
-                rows = [r for r in case["history"] if r["versions"].get(name) == head]
+                rows = [r for r in case["history"] if not r.get("worktrees") and r["versions"].get(name) == head]
             if not rows:
                 continue
             # A change in the contract or another participating repository
@@ -182,7 +182,7 @@ def enrich(board, cfg, git):
                 if not known:
                     info = commit(name, sha)
                     known = info[2] if info else None
-                link(case, name, number, "tested" if known == number else "mention", sha)
+                link(case, name, number, "tested" if known == number and not row.get("worktrees") else "mention", sha)
         if case["history"]:
             case["assessment"] = verdict(key, [r for r in case["history"]
                 if r["versions"] == case["history"][0]["versions"] and

@@ -148,7 +148,7 @@ function allSearch(){
     const leaf=targets.filter(t=>!t.product&&t.owner===c.node&&c.steps.includes(t.n.id))
       .sort((a,b)=>b.labels.length-a.labels.length)[0];
     const detail=[...(leaf?.labels||[folder(pageNode),pageNode.name]),c.platform,c.name].filter(Boolean).join(" / ");
-    result.push({op:"case",key,name:c.name,detail,s:c.lane==="impact"?"impact":c.status,
+    result.push({op:"case",key,name:c.name,detail,s:c.status,
       text:[key,detail,c.input,c.expect,c.layer].join(" ").toLowerCase(),action:()=>goCase(key)});
   }
   return result;

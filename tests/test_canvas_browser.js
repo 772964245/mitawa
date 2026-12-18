@@ -11,6 +11,12 @@
   const button = (op, key) => el('[data-op="' + op + '"]' +
     (key === undefined ? "" : '[data-key="' + key + '"]')).click();
   const contains = (selector, value) => check(el(selector).innerText.includes(value), value);
+  let section="layout";
+  const completed=[];
+  function begin(next){
+    completed.push(section);
+    section=next;
+  }
   try {
     check(document.querySelectorAll(".node").length === 6, "page count");
     check(document.querySelectorAll(".preview").length === 4, "previews");
@@ -61,6 +67,7 @@
     flow.shift();
     build();reset();
     check(cards[0].x===startX,"reset this view");
+    begin("browse");
     button("enter", 3);
     contains("#context", "离线阅读");
     check(el('[data-i="0"]').dataset.status === "pass", "observed pass");
@@ -83,9 +90,11 @@
     contains("#panel", "断网重启后阅读");
     button("close");
     button("home");
+    begin("web");
     const web = el(".preview");
     const imageSrc = web.src;
     check(web.width > web.height, "default wide preview");
+    begin("h5");
     goCase("repeat");
     button("platform", "h5");
     check(focusCase === "repeat" && selected === 1, "selected case follows the platform");
@@ -93,16 +102,27 @@
     check(el(".preview").src !== imageSrc && el(".preview").height > el(".preview").width, "H5 companion");
     button("platform", "web");
     check(el(".preview").src === imageSrc, "restore Web");
+    begin("recap");
     const beforeRecap=world.style.transform;
-    button("lane","impact");
-    contains("#modal","影响待核");
+    check(!el("#lanes").innerText.includes("待核实"),"regression leaked into acceptance");
+    button("selection");
+    contains("#modal","开发回归");
+    contains("#modal","无需逐项重新验收");
     button("dismiss");
     button("recap");
     contains("#modal","交付回顾");
     contains("#modal","基线");
     contains("#modal","断网重启后阅读");
+    const issue=el(".recapRow");
+    issue.open=true;
+    issue.ontoggle();
+    issue.querySelector(".handoff").click();
+    const text=el(".copyArea textarea").value;
+    check(text.includes(data.workspace)&&text.includes(version.slice(0,12))&&
+          text.includes("用例 ")&&!text.includes("未找到 A17"),"handoff must contain only stable references");
     button("dismiss");
     check(world.style.transform===beforeRecap,"recap does not move canvas");
+    begin("tree");
     const input=el("#lookup");
     input.value="按用户读取索引";
     input.dispatchEvent(new Event("input"));
@@ -110,14 +130,50 @@
     el("#matches button").click();
     contains("#panel","按用户读取索引");
     check(document.querySelectorAll(".twig.here").length >= 3, "reveal tree ancestors");
+    const oldTransform=world.style.transform;
+    el("#tree .here [data-op=fold]").click();
+    check(world.style.transform===oldTransform,"folding moved the canvas");
+    begin("search");
+    const pair=targets.filter(t=>!t.product&&!t.ancestors.length);
+    const second=pair.find(t=>t.owner!==pair[0].owner);
+    const prior=[pair[0].n.desc,second.n.desc];
+    pair[0].n.desc=second.n.desc="shared lookup marker";
+    input.value="shared lookup marker";
+    input.dispatchEvent(new Event("input"));
+    const matches=document.querySelectorAll("#matches button");
+    check(matches.length===2&&matches[0].innerText!==matches[1].innerText,"search paths must differ");
+    matches[1].click();
+    check(page===second.owner&&cards[selected].n===second.n,"wrong match selected");
+    [pair[0].n.desc,second.n.desc]=prior;
+    input.value="no-such-case-987";
+    input.dispatchEvent(new Event("input"));
+    contains("#matches","暂无匹配项");
+    input.value="";
+    input.dispatchEvent(new Event("input"));
+    check(el("#matches").hidden, "search did not clear");
+    button("home");
+    check(page===-1,"return to project");
+    begin("missing");
+    const companion=flow.find(n=>n.previews?.h5);
+    const mobile=companion.previews.h5;
+    delete companion.previews.h5;
+    button("platform","h5");
+    check(!previewOf(companion),"Web preview was used for H5");
+    contains("#world","暂无 H5 预览");
+    button("platform","web");
+    check(previewOf(companion),"missing Web preview");
+    check(previewLabel({image:imageSrc}).includes("平台待确认"),"legacy preview mislabeled");
+    companion.previews.h5=mobile;
+    begin("acceptance");
     button("lane", "verify");
+    contains("#modal","需重新验收 1 项");
     contains("#modal","断网重启后阅读");
     button("dismiss");
     button("lane","accepted");
     check(!el("#modal").innerText.includes("断网重启后阅读"),"failed case leaked into accepted");
     button("dismiss");
     button("selection");
-    contains("#modal", "增量验收");
+    contains("#modal", "开发回归");
     contains("#modal", "当前工作区");
     check(el("#modal .planRows details"), "missing selection reasons");
     button("dismiss");
@@ -126,15 +182,31 @@
     sampleItem.triage="reuse";
     sampleItem.proof=["example boundary <script>"];
     data.selection.triage={reuse:[sampleKey],merge:[],process:[],retest:[]};
-    button("lane","impact");
+    button("selection");
     contains("#modal","沿用旧证据");
     el(".triage summary").click();
     el(".triage .proof summary").click();
     contains("#modal","example boundary <script>");
     check(!document.querySelector(".triage script"),"proof must be plain text");
     button("dismiss");
+    const current=data.cases[sampleKey];
+    current.status="retained";
+    current.lane="accepted";
+    button("selection");
+    button("planFilter","retained");
+    el(".planRows summary").click();
+    contains("#modal","查看原验收");
+    contains("#modal","关联测试");
+    button("dismiss");
+    button("lane","accepted");
+    contains("#modal","沿用验收");
+    button("dismiss");
+    completed.push(section);
     document.body.dataset.smoke = "passed";
   } catch (error) {
     document.body.dataset.failure = String(error);
+    document.body.dataset.failedSection = section;
+  } finally {
+    document.body.dataset.completed = completed.join(",");
   }
 })();
