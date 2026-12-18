@@ -185,7 +185,7 @@ function reviewBar(n){
   const r=n.reviewState;
   if(!r)return "";
   const pending=r.pending.length+r.removed.length;
-  const state=!r.selected?"待评审":pending?"有 "+pending+" 项需复核":"已选定 V"+r.selected;
+  const state=!r.selected?"待评审":r.documentChanged?"规格原文已变更，请重新确认":pending?"有 "+pending+" 项需复核":"已选定 V"+r.selected;
   return '<div class="reviewBar"><b>'+state+'</b>'+btn("versions",flow.indexOf(n),"版本与方案 "+icon("right"))+'</div>';
 }
 function activity(n){

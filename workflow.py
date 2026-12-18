@@ -139,7 +139,7 @@ def sync(db, previous, rev, tickets):
 
 
 def scope(part, case):
-    """Only the shared policy and the case's actual steps invalidate its approval."""
+    """Structured rules fingerprint. Compare the document separately for older runs."""
     def walk(nodes):
         for node in nodes:
             if node["id"] in case.get("steps", []):
@@ -151,10 +151,20 @@ def scope(part, case):
 
 
 def unchanged(part, baseline, k):
-    return k in baseline["cases"] and scope(part,part["cases"][k]) == scope(baseline,baseline["cases"][k])
+    return (k in baseline["cases"]
+            and part["page"].get("document") == baseline["page"].get("document")
+            and scope(part,part["cases"][k]) == scope(baseline,baseline["cases"][k]))
 
 
-def states(db, cfg):
+def states(db, cfg, history=()):
+    # Runs are newest first. Retain the original fingerprint format and compare
+    # the spec at the tested revision, even after the new text is approved.
+    tested = {}
+    for run in history:
+        token = run.get("ticket")
+        if token:
+            edition = (token["page"], token["editionId"])
+            tested.setdefault(edition, {}).setdefault(run["case"], run["revision"])
     cache = {storage.latest(db): cfg}
     def snapshot(rev, key):
         if rev not in cache:
@@ -165,6 +175,10 @@ def states(db, cfg):
     for key, number, approved, trashed in db.execute("SELECT page_key,edition,approved,trashed FROM reviews"):
         part = fragment(cfg,key)
         base = snapshot(approved,key) if approved else None
+        document = part["page"].get("document")
+        document_changed = bool(base and base["page"].get("document") != document)
+        outdated = [k for k, rev in tested.get((key, number), {}).items()
+                    if k in part["cases"] and snapshot(rev, key)["page"].get("document") != document]
         pending = [k for k in part["cases"] if not base or not unchanged(part,base,k)]
         removed = sorted(set(base["cases"])-set(part["cases"])) if base else []
         phases = {}
@@ -194,6 +208,7 @@ def states(db, cfg):
             entry["changes"] = lines or ["更新展示内容"]
         result[key] = dict(ticket=ticket(db,key), versions=versions, selected=number if approved else None,
                            approved=approved, trashed=bool(trashed), pending=pending, removed=removed,
+                           documentChanged=document_changed, outdatedDocuments=outdated,
                            phases=phases, log=logs)
     return result
 
@@ -204,6 +219,8 @@ def check_report(db, cfg, report):
     state = states(db,cfg).get(key)
     if state:
         guard(db,key,report.get("ticket"))
+        if state["documentChanged"]:
+            raise storage.LayoutConflict("Specification changed. Review the document before verification")
         if state["trashed"] or k in state["pending"] or state["phases"].get(k) != "ready":
             raise storage.LayoutConflict("Case is not ready for verification")
     elif report.get("ticket") is not None:
@@ -254,6 +271,8 @@ def change(root, payload):
         elif action in ("trash","restore"):
             db.execute("UPDATE reviews SET trashed=?,approved=NULL WHERE page_key=?", (action=="trash",key))
         elif action in ("building","ready"):
+            if state["documentChanged"]:
+                raise storage.LayoutConflict("Specification changed. Review the document before implementation")
             keys = payload["keys"]
             if not isinstance(keys,list) or not keys or not set(keys) <= (
                     fragment(cfg,key)["cases"].keys()-set(state["pending"])):

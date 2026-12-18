@@ -58,6 +58,64 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.change("ready", keys=["b"])
 
+    def test_document_edit_blocks_work_and_rejects_old_evidence(self):
+        page = self.cfg["flow"][0]
+        page["document"] = "Only the author can edit"
+        self.edit("a", "save")
+        self.change("approve", edition=1)
+        self.change("ready", keys=["a", "b"])
+        old = self.state()["ticket"]
+        self.run_a(ticket=old)
+        page["document"] = "Anyone can edit"
+        self.edit("a", "save")
+        state = self.state()
+        self.assertEqual(set(state["pending"]), {"a", "b", "c"})
+        self.assertEqual(state["phases"], {})
+        self.assertEqual(state["versions"], [1])
+        for action in ("building", "ready"):
+            with self.assertRaises(ValueError):
+                self.change(action, keys=["a"])
+        for ticket in (old, state["ticket"]):
+            with self.assertRaises(storage.LayoutConflict):
+                self.run_a(ticket=ticket)
+        calls = []
+        with self.assertRaises(storage.LayoutConflict):
+            board.run_case(self.root, "a", {}, lambda *args: calls.append(args))
+        self.assertFalse(calls)
+        case = board.collect(self.root)["cases"]["a"]
+        self.assertEqual((case["phase"], case["status"]), ("review", "stale"))
+        self.assertIn("规格原文改变", case["alerts"])
+        self.assertEqual(case["history"][0]["status"], "pass")
+        self.change("approve", edition=1)
+        self.change("ready", keys=["a"])
+        self.assertEqual(board.collect(self.root)["cases"]["a"]["lane"], "verify")
+        self.run_a(ticket=self.state()["ticket"])
+        case = board.collect(self.root)["cases"]["a"]
+        self.assertEqual((case["lane"], len(case["history"])), ("accepted", 2))
+
+    def test_document_add_remove_and_unrelated_page(self):
+        self.cfg["flow"].append(dict(id="other", name="Other", review=True))
+        self.cfg["cases"]["c"]["node"] = 1
+        self.edit("a", "save")
+        other = board.collect(self.root)["flow"][1]["reviewState"]["ticket"]
+        workflow.change(self.root, dict(other, action="approve", edition=1))
+        self.change("approve", edition=1)
+        self.change("ready", keys=["a"])
+        self.run_a(ticket=self.state()["ticket"])
+        page = self.cfg["flow"][0]
+        page.update(x=14, name="Save note")
+        self.edit("a", "save")
+        self.assertEqual(board.collect(self.root)["cases"]["a"]["lane"], "accepted")
+        page["document"] = "Private"
+        self.edit("a", "save")
+        self.assertEqual(set(self.state()["pending"]), {"a", "b"})
+        self.change("approve", edition=1)
+        del page["document"]
+        self.edit("a", "save")
+        self.assertEqual(set(self.state()["pending"]), {"a", "b"})
+        self.assertFalse(board.collect(self.root)["flow"][1]["reviewState"]["pending"])
+
+
     def test_restore_requires_review(self):
         self.change("approve", edition=1)
         old = self.state()["ticket"]

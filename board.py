@@ -344,7 +344,7 @@ def collect(root, remote=False, welcome=False):
         cfg = storage.project(db)
         revision = storage.latest(db)
         history = storage.runs(db)
-        reviews = workflow.states(db, cfg) if cfg else {}
+        reviews = workflow.states(db, cfg, history) if cfg else {}
         workspace = workflow.identity(db)
     if not cfg:
         if welcome:
@@ -372,6 +372,8 @@ def collect(root, remote=False, welcome=False):
         if not rows:
             continue
         last = rows[0]
+        if review and key in review["outdatedDocuments"]:
+            item["alerts"].append("规格原文改变")
         if last["contract"] != signature(case):
             item["alerts"].append("验收定义改变")
         if last.get("rules") != rule_signature(cfg, case):

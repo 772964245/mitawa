@@ -40,6 +40,12 @@ implementation, executable tests or a migration while awaiting approval.
   the ticket read BEFORE verification. Pass it under `ticket` to record. Never
   relabel an old report with a fresh ticket. Check lane, phase and current_status.
   Keep unavailable evidence visible. Approval, local checks and release are separate.
+- A shared page document change requires fresh approval and evidence for that page.
+  Keep local rules on their steps. For incremental verification, compare each case
+  with its last tested revision. Cover changed rules, direct callers, shared
+  dependencies and a neighbouring path. Check unclassified files and widen to
+  the affected flow when coverage is uncertain. Keep stale results visible until
+  rerun. Do not copy previous passes to a new commit.
 
 ## Evidence and storage
 
