@@ -227,6 +227,27 @@ python3 -B board.py "$PROJECT" plan --freeze --label "Before verification"
 - For a historical replay use `plan --baseline /private/copy --target app=FULL_SHA --freeze` with a trusted copy of the same workspace made before the change, one pinned Git commit per repo, and the original evidence history still present in the destination. Use a disposable copy of a backup directory containing mitawa.sqlite3. Pinned targets exclude checkout changes and remote queries. For a live plan, local refs and configured working trees are used. Remote checks require explicit `--online`.
 - After freezing, run verification separately. Pipe `{"id":"<frozen id>","reference":["case-id"]}` to `python3 -B board.py "$PROJECT" compare`. Review additional selections, omissions against the reference, missed failures and unresolved evidence separately. Only matching target versions and criteria are compared. Dirty snapshots do not receive a commit-only comparison. An empty failure set cannot establish a zero miss rate. Save results before starting another plan. Use periodic independent full comparisons to calibrate.
 
+### Delivery recap
+
+Open **交付回顾** in the sidebar. Compare two registered milestones, or choose **当前工作区** for local drift, unknown files, drafts and blocked checks. Expand a row to compare expectations with results and preview a small handoff. Copy is manual. Closing the dialog preserves your canvas. Without two comparable milestones only current evidence is available.
+
+Trusted adapters can add project-level `deliveries` in chronological order through the existing SQLite revision API. Use your registered repo ID, full merge SHAs, verified PR and Actions run numbers and a stable case ID. Preserve older entries. For example, with two releases and a real CI receipt:
+
+```python
+cfg = storage.project(db)
+cfg["deliveries"] = [
+    dict(repo="app", sha=first_merge_sha, pr=10),
+    dict(repo="app", sha=next_merge_sha, pr=11,
+         changes=[dict(case="restore", kind="fix", intent="Restore the last page")],
+         ci=dict(sha=next_merge_sha, run=run_id, result="success")),
+]
+board.configure(root, cfg)
+```
+
+The local Git subject must identify the PR (GitHub merge or squash format). The board compares only milestones on the same ancestry. Changes use `feature`, `fix` or `change`. CI and optional `installed=dict(sha=..., at=...)` are recorded receipts bound to the exact commit. Leave missing evidence out. Pull links supplied as `details.pr` are hints until matched against the configured repository and Git history. A tested PR is distinct from the original code line. A second parent with an identical tree can supply a head test with its own SHA, never a deployment or main CI result.
+
+Set `details.automated=False` on a human decision. Only explicitly subjective cases listed in project `judgmentCases` can close solely by judgment. The recap keeps objective evidence gaps visible and preserves conflicting failures. The underlying reports are unchanged. No schema migration, GitHub write or model connection is needed.
+
 ### User layouts
 
 The viewer stores positions and viewport center/zoom separately for the product overview, system overview and each nested logic graph. Dragging a node saves the surrounding arrangement. A new node yields to existing positions. Keep IDs stable across edits, renames and reordering. Never reuse IDs for unrelated elements. Recompute case indices after reordering. When IDs are omitted the configurator can reuse unique page names, but cannot infer a rename. Reset affects only the current level. A stale browser cannot overwrite another tab's saved arrangement. Layout saves do not change project revisions or evidence.

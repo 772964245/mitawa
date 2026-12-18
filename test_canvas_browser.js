@@ -93,6 +93,13 @@
     check(el(".preview").src !== imageSrc && el(".preview").height > el(".preview").width, "H5 companion");
     button("platform", "web");
     check(el(".preview").src === imageSrc, "restore Web");
+    const beforeRecap=world.style.transform;
+    button("recap");
+    contains("#modal","交付回顾");
+    contains("#modal","基线");
+    contains("#modal","断网重启后阅读");
+    button("dismiss");
+    check(world.style.transform===beforeRecap,"recap does not move canvas");
     const input=el("#lookup");
     input.value="按用户读取索引";
     input.dispatchEvent(new Event("input"));

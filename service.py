@@ -92,7 +92,7 @@ class Service:
             # launchd may not read the user's Downloads or Documents directory.
             self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.state.mkdir(mode=0o700, exist_ok=True)
-            for name in ("board.py", "storage.py", "workflow.py", "selection.py", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
+            for name in ("board.py", "storage.py", "workflow.py", "selection.py", "recap.py", "recap.js", "recap.css", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
                 atomic(self.runtime / name, (SOURCE / name).read_bytes())
             atomic(self.session, plistlib.dumps(self.config()))
             launchctl("bootstrap", self.domain, str(self.session))

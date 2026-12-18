@@ -98,6 +98,27 @@ python3 -B board.py "$PROJECT" plan --freeze --label "验证前选测"
 
 项目可用现有配置的 `impact` 声明直接依赖、关联用例、高风险路径、常规检查及隔离边界。详见[参数与输入示例](README.md#incremental-verification)。
 
+### 交付回顾
+
+打开左侧 **交付回顾**，选择同一仓库的基线和目标。点一行看当时预期、基线结果、实测提交、人工决定和客观证据。选择 **当前工作区** 看未提交、未归类、待推进和缺少的验证。只有一个交付点或没有记录时只显示现状。可预览后手动复制单项说明给 Codex，关闭弹窗会保留原画布位置。
+
+由可信适配器核对 GitHub 记录后，在现有 SQLite 项目修订中按时间追加 `deliveries`。保留历史项。下面使用已登记的仓库名、完整合并提交号、用例 ID 和真实的 CI 回执：
+
+```python
+cfg = storage.project(db)
+cfg["deliveries"] = [
+    dict(repo="app", sha=first_merge_sha, pr=10),
+    dict(repo="app", sha=next_merge_sha, pr=11,
+         changes=[dict(case="restore", kind="fix", intent="Restore the last page")],
+         ci=dict(sha=next_merge_sha, run=run_id, result="success")),
+]
+board.configure(root, cfg)
+```
+
+- 本地 Git 的合并或压缩提交标题须能核对 PR 编号，基线应是目标的祖先。行为映射使用 `feature`、`fix` 或 `change`。只有报告链接的 `details.pr` 是线索。验证过的版本、功能交付和代码行来源分别展示。
+- 合并后的 CI 及可选的 `installed=dict(sha=..., at=...)` 必须有相同提交的回执。没有证据时省略。第二父提交与合并结果同树时可展示分支测试，保留其实际 SHA，不替代主线 CI 或部署。
+- 人工记录写入 `details.automated=False`。仅明确依赖主观判断的用例放入项目 `judgmentCases`。客观实测缺口和失败仍会提示。回顾不修改原验收记录，不改表结构，也不自动发消息或联网。
+
 ### 登记第二个项目
 
 在主工作区登记已经建好的独立工作区。每个目录有自己的 SQLite。后台服务的主目录通常是 `$HOME/Library/Application Support/Mitawa/state`。只登记自己信任、已授权的目录。

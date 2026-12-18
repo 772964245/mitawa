@@ -26,6 +26,7 @@ if sys.flags.isolated:
 import storage
 import workflow
 import selection
+import recap
 
 
 def dump(value):
@@ -342,6 +343,7 @@ def configure(root, config, tickets=None):
                 raise ValueError("Unknown watched repository for " + key)
         previous = storage.latest(db)
         selection.validate(cfg)
+        recap.validate(cfg)
         rev = storage.save_project(db, cfg, signature(cfg))
         workflow.sync(db, previous, rev, tickets or {})
         return rev
@@ -355,6 +357,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
         reviews = workflow.states(db, cfg, history) if cfg else {}
         workspace = workflow.identity(db)
         frozen = selection.latest(db)
+        replays = recap.replays(db, history, frozen)
     if not cfg:
         if welcome:
             return dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
@@ -456,6 +459,8 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
     board["unmapped"] = [s + "/" + p for s, d in board["scans"].items() for p in d["files"]
                          if not any(fnmatch.fnmatchcase(p, w) for w in watches.get(s.split("@")[0], ()))]
     board["selection"] = selection.propose(board, cfg, advice, frozen if not targets else None)
+    board["replays"] = replays
+    recap.enrich(board, cfg, git)
     board["selection"]["observedRuns"] = len(history)
     if frozen:
         board["frozen"] = frozen
@@ -511,6 +516,17 @@ def brief(board):
             hits=case["hits"], alerts=case["alerts"], prs=sorted(prs),
             versions=last["versions"], run=last["run"])
     for key, item in out["cases"].items():
+        case = board["cases"][key]
+        pulls = case.get("pulls", [])
+        if pulls:
+            def references(roles):
+                return sorted({p["slug"]+"#"+str(p["pr"]) for p in pulls if p["role"] in roles})
+
+            item["delivery_prs"] = references(("feature", "fix", "change"))
+            item["reported_prs"] = references(("mention",))
+            item["prs"] = sorted(set(item.get("prs", []) + item["delivery_prs"] + references(("tested",))))
+        if case.get("assessment", {}).get("state") in ("waiting", "fail"):
+            item["evidence_status"] = case["assessment"]["state"]
         item.update(lane=board["cases"][key]["lane"], phase=board["cases"][key]["phase"])
     out["sources"] = {k: {field: value for field, value in s.items() if field != "files"}
                       for k, s in board["scans"].items()}
@@ -536,7 +552,7 @@ def render(root, remote=False, welcome=False, live=False):
         changes = dict(scans=board["scans"], unmapped=board["unmapped"])
         storage.remember_scan(root, board["revision"], signature(changes), changes)
         template = (HERE / "template.html").read_text(encoding="utf-8")
-        for name in ("canvas.css", "canvas.js", "workspace.js", "workspace.css"):
+        for name in ("canvas.css", "canvas.js", "workspace.js", "workspace.css", "recap.js", "recap.css"):
             template = template.replace("__(" + name + ")__", (HERE / name).read_text(encoding="utf-8"))
     packed = dump(board)
     token = hashlib.sha256((packed + template).encode()).hexdigest()

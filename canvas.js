@@ -527,8 +527,9 @@ function linksHtml(c){
       ${l.line?anchor("/blob/"+encodeURIComponent(l.sha)+"/"+l.path.split("/").map(encodeURIComponent).join("/")+"#L"+Number(l.line),path):esc(path)}
       <p class="note">${esc(l.commit?.slice(0,12))}</p></div>`);
   }
-  return links.length?'<p class="note">按各次实测版本追溯关键行，不能证明已经部署。</p>'+links.join(""):
-    '<p class="note">'+(data.demo?"演示项目未连接 GitHub，不生成虚构 PR。":"没有关联 PR 记录。")+'</p>';
+  const delivery=deliveryLinks(c.matches);
+  return delivery+(links.length?'<p class="note">按各次实测版本追溯关键行，不能证明已经部署。</p>'+links.join(""):
+    delivery?"":'<p class="note">'+(data.demo?"演示项目未连接 GitHub，不生成虚构 PR。":"暂无已登记的交付或代码来源。")+'</p>');
 }
 function panel(){
   const c=cards[selected], parent=page<0?c.n:flow[page];

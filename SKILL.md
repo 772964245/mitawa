@@ -62,6 +62,21 @@ implementation, executable tests or a migration while awaiting approval.
    unknowns, sample proposed reuse, and widen after a missed failure. Do not run
    every expensive check on every PR. Keep normal CI and independent calibration.
 
+## Delivery recap
+
+- For a requested delivery update, read the existing project and preserve older milestones.
+  Append verified merge receipts in ancestry order to project `deliveries` with
+  `repo`, full `sha`, `pr` and `changes` containing stable `case`, `intent` and
+  `kind` (feature, fix or change). Follow the README for CI and install receipts.
+  Verify the repository, PR merge commit, checks and installation independently.
+  Never turn a branch test, URL, model inference or historical replay into a release.
+- Record the report URL in `details.pr`. Mark a human decision with
+  `details.automated=False`. Preserve missing objective evidence. A subjective
+  case may be listed in `judgmentCases` only if its criterion is human judgment.
+- On a copied handoff check the project, revision, version token, selected edition,
+  case and tested SHA again. If changed, report the difference before acting.
+  Inspect only the requested record. Never post copied text or automatically start work.
+
 ## Evidence and storage
 
 1. Use the private project directory containing mitawa.sqlite3. Run

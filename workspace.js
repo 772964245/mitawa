@@ -251,6 +251,7 @@ async function decide(n,action,edition){
 function workspaceAction(a,k,i){
   switch(a){
     case "project":modal.project(i);break;
+    case "recap":openRecap();break;
     case "selection":showPlan(k==="saved");break;
     case "planFilter":modal.filterPlan(k);break;
     case "lane":laneView(k);break;
