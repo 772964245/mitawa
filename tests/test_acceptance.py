@@ -15,6 +15,20 @@ class AcceptanceTests(unittest.TestCase):
         env.cfg["impact"] = {"direct": {"a": {"app": ["entry"]}}}
         board.configure(env.root, env.cfg)
 
+    def test_insight_groups_do_not_change_acceptance_or_test_scope(self):
+        env = self.env
+        env.record()
+        scope = board.test_scope(env.cfg, "a")
+        previous = env.data()["cases"]["a"]
+        env.cfg["insightGroups"] = [dict(question="Read?", rules=[
+            dict(name="Available offline", cases=["a"])])]
+        board.configure(env.root, env.cfg)
+        current = env.data()
+        self.assertEqual(current["insightGroups"], env.cfg["insightGroups"])
+        self.assertEqual(scope, board.test_scope(env.cfg, "a"))
+        for field in ("status", "history", "reaccept", "contract"):
+            self.assertEqual(previous[field], current["cases"]["a"][field])
+
     def test_selecting_tests_is_independent_of_acceptance(self):
         env = self.env
         env.record()

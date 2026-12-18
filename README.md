@@ -177,6 +177,24 @@ The original indexed flow still works. For a branching canvas, use the example i
 - Record decisions in project-level `events` with `node`, ISO `at`, `title`, `before` and `after`. These entries are explicit. Run history is recorded separately.
 - A page pass covers only its linked cases. Warning checks, missing runs and stale results prevent an all-pass state. In the summary, `current_status` describes current evidence and `status` preserves the last reported verdict. Logic changes on the page require revalidation. Moving a node does not.
 
+### Project overview
+
+Open **项目速览** from the project sidebar or append `#insight`, `#insight/map` or `#insight/play` to the current project URL. An export reflects its saved snapshot. The local viewer offers a refresh if a newer snapshot arrives while the overview is open.
+
+- **30 秒简报** prioritizes up to three topics from reacceptance, pending approvals, blocked checks, the latest change and evidence gaps. Open a count to inspect its cases. The timed reading exercise never records acceptance.
+- **规则地图** connects topics, rules and cases to step observations, expectations, test names, prior runs and PRs. Shared test lists indicate where to sample the evidence. The Codex handoff uses the existing ID and status summary.
+- **情景推演** starts from a real case in verification and simulates sequential events. Undo or reset without executing tests, changing approvals or saving results. Concurrent writes are outside this model.
+
+The map uses modules and flows by default. To curate the map, add optional top-level `insightGroups` to the trusted project definition and save with `board.configure`. Use the project's own case IDs.
+
+```python
+cfg["insightGroups"] = [dict(question="Can I read offline?", rules=[
+    dict(name="Reopen downloaded content after disconnecting", cases=["offline-read"])
+])]
+```
+
+The first matching rule wins. Unassigned cases still appear under their module and flow. Archived cases stay out of the map. Organizing the map does not change acceptance criteria or test selection.
+
 ### Acceptance and test selection
 
 `summary.reaccept` lists ready cases with a failed test or changed acceptance criteria. The 待验证 lane also shows first runs, blocked cases and explicit manual retests. `summary.missing_evidence` lists untested, incomplete and unmatched evidence. File matches select checks. A complete earlier pass stays in 已验收 as `retained`, with its original timestamp and version. 开发回归 shows the developer queue. Missing, skipped or blocked checks cannot clear a prior failure. Only a change to the acceptance criteria or rules produces `stale`.

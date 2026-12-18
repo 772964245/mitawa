@@ -88,7 +88,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None, tri
         if welcome:
             return dict(title="Mitawa", flow=[], cases={}, scans={}, unmapped=[], online=False)
         raise ValueError("Configure a project first")
-    board = {k: cfg[k] for k in ("title", "flow", "note", "demo", "events") if k in cfg}
+    board = {k: cfg[k] for k in ("title", "flow", "note", "demo", "events", "insightGroups") if k in cfg}
     board.update(workspace=workspace,cases={}, scans={}, online=remote, revision=revision)
     if targets is not None:
         if remote or not targets or set(targets) != set(cfg.get("repos", {})):

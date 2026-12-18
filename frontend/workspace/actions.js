@@ -1,5 +1,6 @@
 function workspaceAction(a,k,i){
   switch(a){
+    case "insight":projectInsight.open();break;
     case "project":modal.project(i);break;
     case "recap":openRecap();break;
     case "selection":showPlan(k==="saved");break;

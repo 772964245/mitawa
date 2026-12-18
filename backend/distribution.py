@@ -10,6 +10,7 @@ ASSETS = (
     "workspace/workspace.css", "workspace/navigation.js", "workspace/lanes.js",
     "workspace/review.js", "workspace/actions.js", "workspace/plan.js",
     "recap/recap.css", "recap/recap.js",
+    "insight/insight.css", "insight/model.js", "insight/view.js",
 )
 
 RUNTIME_FILES = (
