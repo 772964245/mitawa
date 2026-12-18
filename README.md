@@ -209,6 +209,24 @@ workflow.change(root, dict(ticket, action="building", keys=[case_id]))
 
 Read a fresh summary after each decision or progress update. Use `ready` after implementation. Capture the ticket **before** testing and include it as `report["ticket"]` when calling `board.record`. The `progress` CLI accepts the same flat ticket plus action and keys on stdin. For same-edition edits pass `tickets={page_id: ticket}` to configure or include `_tickets` in the CLI payload. Stale or mismatched tickets are rejected. The browser changes decisions only. It cannot stop an external process already running. A trusted adapter must check current authority before work and at write-back.
 
+### Incremental verification
+
+Open **增量验收** in the sidebar. The current view is computed locally. **历史回放** or **冻结清单** opens the latest saved selection. Expand a case for the reason, last recorded result and target commit. This is advisory. It never approves work, runs tests, disables CI or promotes historical evidence to a new pass.
+
+Run from the installed skill directory, replacing the project path with your private workspace.
+
+```sh
+PROJECT="$HOME/Library/Application Support/Mitawa/state"
+python3 -B board.py "$PROJECT" plan
+python3 -B board.py "$PROJECT" plan --freeze --label "Before verification"
+```
+
+- Keep the regular build, unit tests and critical smoke checks. The special set includes mandatory, related, candidate and expanded cases. Inspect unknown files and sample a suggested reuse case. Escalate to the entire affected flow or the full suite if boundaries are unclear. A file match alone is a candidate. Missing history, incomplete comparisons and unclassified changes prevent automatic narrowing. Blocked cases and unapproved work stay visible.
+- A trusted project may declare optional top-level `impact` fields in its existing config. `direct` maps case IDs to repository path globs for mandatory checks. `edges` maps case IDs to lists of related case IDs. `risk` maps repositories to shared or high-risk paths. `routine` lists cases already covered by regular checks. `boundaries` maps cases to reviewed repository path globs describing their isolated implementation. Only use complete boundaries. Register the corresponding repositories in each case's `watch`. Adding new direct dependencies or changing test scope requires review. This version does not infer a complete call graph.
+- Codex may submit a JSON object on stdin with `plan --advice --freeze`, for example `{"snapshot":"<plan snapshot>","items":{"case-id":{"action":"related","reason":"Shared caller also renders this panel"}}}`. Allowed actions are must, related, expand, routine and reuse. Recompute after changes. No service contacts a model in the background. Advice cannot waive a mandatory check. Reuse of a candidate requires a registered unchanged boundary or verified prior code anchors in unchanged files. These are clues, not proof of independence.
+- For a historical replay use `plan --baseline /private/copy --target app=FULL_SHA --freeze` with a trusted copy of the same workspace made before the change, one pinned Git commit per repo, and the original evidence history still present in the destination. Use a disposable copy of a backup directory containing mitawa.sqlite3. Pinned targets exclude checkout changes and remote queries. For a live plan, local refs and configured working trees are used. Remote checks require explicit `--online`.
+- After freezing, run verification separately. Pipe `{"id":"<frozen id>","reference":["case-id"]}` to `python3 -B board.py "$PROJECT" compare`. Review additional selections, omissions against the reference, missed failures and unresolved evidence separately. Only matching target versions and criteria are compared. Dirty snapshots do not receive a commit-only comparison. An empty failure set cannot establish a zero miss rate. Save results before starting another plan. Use periodic independent full comparisons to calibrate.
+
 ### User layouts
 
 The viewer stores positions and viewport center/zoom separately for the product overview, system overview and each nested logic graph. Dragging a node saves the surrounding arrangement. A new node yields to existing positions. Keep IDs stable across edits, renames and reordering. Never reuse IDs for unrelated elements. Recompute case indices after reordering. When IDs are omitted the configurator can reuse unique page names, but cannot infer a rename. Reset affects only the current level. A stale browser cannot overwrite another tab's saved arrangement. Layout saves do not change project revisions or evidence.

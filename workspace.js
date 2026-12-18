@@ -251,6 +251,8 @@ async function decide(n,action,edition){
 function workspaceAction(a,k,i){
   switch(a){
     case "project":modal.project(i);break;
+    case "selection":showPlan(k==="saved");break;
+    case "planFilter":modal.filterPlan(k);break;
     case "lane":laneView(k);break;
     case "fold":if(expanded.has(k))expanded.delete(k);else expanded.add(k);drawTree();remember();break;
     case "locate":locate(targets[i]);break;
@@ -268,4 +270,56 @@ function workspaceAction(a,k,i){
     case "fork":case "trash":decide(viewing.n,a);break;
     case "restore":decide(archived[i].n,a);break;
   }
+}
+
+
+// The selection is advisory. Opening it must never accept a case or select an edition.
+const planLabels={must:"必测",related:"关联回归",candidate:"候选复测",expand:"扩大验证",
+  routine:"常规检查",reuse:"沿用建议",blocked:"受阻",todo:"待推进"};
+$("lanes").insertAdjacentHTML("afterend",btn("selection","",icon("tests")+"增量验收"+icon("right"),"查看选测理由与历史对照","planLink"));
+function showPlan(saved=false){
+  const p=saved?data.frozen:data.selection;
+  const diff=p.comparison,rows=Object.entries(p.items);
+  const title=k=>p.items[k]?.name||k;
+  const namesOf=keys=>keys.map(title).join("、")||"无";
+  const versions=v=>Object.entries(v).map(([k,sha])=>k+" "+sha.slice(0,10)).join(" / ")||"暂无";
+  const list=(name,keys)=>field(name,namesOf(keys));
+  const stats=(value,label)=>'<div><strong>'+value+'</strong><span>'+label+'</span></div>';
+  const total=p.selected.length;
+  const stale=saved&&!p.replay&&p.snapshot!==data.selection.snapshot;
+  const tabs=btn("selection","", "当前工作区","",saved?"":"active")+
+    (data.frozen?btn("selection","saved",data.frozen.replay?"历史回放":"冻结清单","",saved?"active":""):"");
+  const comparison=diff?'<details class="planCompare"><summary>对照结果 · 重合 '+diff.matched.length+
+    '　多选 '+diff.extra.length+'　漏选 '+diff.missed.length+'</summary><div class="content">'+
+    list("漏选的参考场景",diff.missed)+list("额外选择",diff.extra)+list("漏选的失败",diff.missedFailures)+
+    list("没有明确实测结论",diff.unresolved)+
+    '<p>对照中检出 '+diff.failures.length+' 条失败。缺少失败样本时不能推断漏测率为零。</p></div></details>':"";
+  const groups=Object.entries(planLabels).filter(([id])=>p.counts[id]).map(([id,text])=>
+    btn("planFilter",id,esc(text)+" "+p.counts[id])).join("");
+  dialog("增量验收",'<nav class="planTabs">'+tabs+'</nav><p class="note">'+
+    esc([p.label||"本地选测建议","R"+p.revision,p.assisted?"含 Codex 建议":"本地规则",p.at&&date(p.at)].filter(Boolean).join(" · "))+
+    '</p>'+(stale?'<p class="caution">快照已变化，请重新评估。此清单仅供追溯。</p>':"")+
+    '<div class="planStats">'+stats(total,"专项复测")+stats(p.counts.reuse||0,"建议沿用")+
+    stats(p.counts.blocked||0,"受阻")+stats(p.unknown.length,"未归类")+'</div>'+
+    '<p class="note">专项含必测、关联、候选和扩测。仅提供建议，保留原验收状态。'+
+    (p.remote?"已请求远端比对，查看各仓库结果。":"未查询远端。")+'</p>'+
+    (p.unknown.length?field("未归类 · 先核对影响",p.unknown.join("、")):"")+
+    (p.sample.length?list("建议抽查",p.sample):"")+comparison+
+    '<div class="planGroups">'+btn("planFilter","","全部 "+rows.length,"","active")+groups+'</div>'+
+    '<div class="planRows"></div>',"planDialog");
+  const order=Object.keys(planLabels);
+  rows.sort((a,b)=>order.indexOf(a[1].action)-order.indexOf(b[1].action));
+  modal.filterPlan=id=>{
+    modal.querySelectorAll("[data-op=planFilter]").forEach(b=>b.classList.toggle("active",b.dataset.key===id));
+    modal.querySelector(".planRows").innerHTML=rows.filter(([,r])=>!id||r.action===id).map(([k,r])=>
+      '<details><summary><span class="planTag">'+esc(planLabels[r.action])+'</span>'+esc(r.name)+'</summary><div class="content">'+
+      field("本地判断 · "+planLabels[r.local],r.reasons.join("\n"))+
+      (r.advice?field("Codex 建议 · "+planLabels[r.advice.action],r.advice.reason):"")+
+      field("上次实测",names[r.previous]+" "+date(r.at)+" · "+versions(r.base))+
+      field("目标提交",versions(r.target)+(p.dirty?" · 含工作区差异":""))+
+      (diff?field("对照实测",names[diff.outcomes[k]]||"暂无对应证据"):"")+
+      '<small>'+esc(k)+'</small></div></details>').join("");
+  };
+  modal.filterPlan("");
+  modal.scrollTop=0;
 }
