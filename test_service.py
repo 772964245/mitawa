@@ -103,7 +103,7 @@ class ServiceTests(unittest.TestCase):
     def test_installed_runtime_and_welcome(self):
         with patch("service.SOURCE", install.install(self.home)):
             self.manage("enable")
-        for name in ("board.py", "storage.py", "workflow.py", "selection.py", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
+        for name in ("board.py", "storage.py", "workflow.py", "selection.py", "triage.py", "recap.py", "recap.js", "recap.css", "workspace.js", "workspace.css", "canvas.js", "canvas.css", "template.html", "welcome.html"):
             self.assertEqual((self.app.runtime / name).read_bytes(),
                              (service.SOURCE / name).read_bytes())
         root = self.app.state
@@ -122,3 +122,18 @@ class ServiceTests(unittest.TestCase):
         self.assertNotEqual(first, board.refresh(root, welcome=True))
         self.assertEqual(board.brief(board.collect(root))["cases"]["save"]["status"],
                          "unverified")
+
+
+class StartupTests(unittest.TestCase):
+    def test_slow_initial_render_and_invalid_version(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("service.http.client.HTTPConnection") as factory:
+            app = service.Service(Path(tmp), 42)
+            app.state.mkdir(parents=True)
+            (app.state / "mitawa.sqlite3").touch()
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"f" * 64
+            self.assertTrue(app.ready())
+            self.assertGreaterEqual(factory.call_args.kwargs["timeout"], 5)
+            response.read.return_value = b"loading"
+            self.assertFalse(app.ready())

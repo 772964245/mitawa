@@ -221,15 +221,80 @@ python3 -B board.py "$PROJECT" plan
 python3 -B board.py "$PROJECT" plan --freeze --label "Before verification"
 ```
 
-- Keep the regular build, unit tests and critical smoke checks. The special set includes mandatory, related, candidate and expanded cases. Inspect unknown files and sample a suggested reuse case. Escalate to the entire affected flow or the full suite if boundaries are unclear. A file match alone is a candidate. Missing history, incomplete comparisons and unclassified changes prevent automatic narrowing. Blocked cases and unapproved work stay visible.
+- Keep the regular build, unit tests and critical smoke checks. Use plan.selected for the daily queue. Inspect unknown files and sample a suggested reuse case. Escalate to the entire affected flow or the full suite if boundaries are unclear. A file match alone is a candidate. Missing history and incomplete comparisons need new evidence. Unclassified files are reported separately for triage. Blocked cases and unapproved work stay visible.
 - A trusted project may declare optional top-level `impact` fields in its existing config. `direct` maps case IDs to repository path globs for mandatory checks. `edges` maps case IDs to lists of related case IDs. `risk` maps repositories to shared or high-risk paths. `routine` lists cases already covered by regular checks. `boundaries` maps cases to reviewed repository path globs describing their isolated implementation. Only use complete boundaries. Register the corresponding repositories in each case's `watch`. Adding new direct dependencies or changing test scope requires review. This version does not infer a complete call graph.
 - Codex may submit a JSON object on stdin with `plan --advice --freeze`, for example `{"snapshot":"<plan snapshot>","items":{"case-id":{"action":"related","reason":"Shared caller also renders this panel"}}}`. Allowed actions are must, related, expand, routine and reuse. Recompute after changes. No service contacts a model in the background. Advice cannot waive a mandatory check. Reuse of a candidate requires a registered unchanged boundary or verified prior code anchors in unchanged files. These are clues, not proof of independence.
 - For a historical replay use `plan --baseline /private/copy --target app=FULL_SHA --freeze` with a trusted copy of the same workspace made before the change, one pinned Git commit per repo, and the original evidence history still present in the destination. Use a disposable copy of a backup directory containing mitawa.sqlite3. Pinned targets exclude checkout changes and remote queries. For a live plan, local refs and configured working trees are used. Remote checks require explicit `--online`.
 - After freezing, run verification separately. Pipe `{"id":"<frozen id>","reference":["case-id"]}` to `python3 -B board.py "$PROJECT" compare`. Review additional selections, omissions against the reference, missed failures and unresolved evidence separately. Only matching target versions and criteria are compared. Dirty snapshots do not receive a commit-only comparison. An empty failure set cannot establish a zero miss rate. Save results before starting another plan. Use periodic independent full comparisons to calibrate.
 
+**Daily selection** includes explicit direct dependencies, exclusive case hits, one hop of declared edges and required evidence checks. Page watches provide context. Shared hits with complete prior checks and observations go to **影响待核** for investigation and stay stale. Inspect `summary.retest` for selected, deferred, manual and ignored entries. Pinned historical replay preserves the conservative selection algorithm.
+
+**Manual scope** In the live 增量验收 panel choose a workflow or the entire project (整个项目), then generate the queue (生成复测清单). Only ready cases are eligible. The latest request replaces the previous manual scope and adds to daily checks. The queue lives in the project's SQLite database. Ask Codex to read the plan and run checks. The button executes no scripts. Older results do not count. A changed target pauses the request. Canceling keeps daily checks and existing evidence.
+
+**Per-project ignores** Add rules to the trusted project definition and save a revision via `board.configure`. Replace the repository and case IDs with your own. No implicit exclusions or automatic loading of files from a checkout.
+
+```json
+{"impact":{"ignore":{"app":["/README.md","/docs/","/.editorconfig","!docs/contracts/**"]},"direct":{"checkout":{"app":["src/pay.py"]}}}}
+```
+
+Patterns use a Git-like subset with blank lines, # comments, / for root, trailing / for directories, *, ?, ** segments and ! exceptions. Last match wins. Only ordinary matches and unmapped alerts are filtered. Explicit direct and risk paths, failures, changed criteria and Git working tree evidence remain visible.
+
+### Delivery recap
+
+Open **交付回顾** in the sidebar. Compare two registered milestones, or choose **当前工作区** for local drift, unknown files, drafts and blocked checks. Expand a row to compare expectations with results and preview a small handoff. Copy is manual. Closing the dialog preserves your canvas. Without two comparable milestones only current evidence is available.
+
+Trusted adapters can add project-level `deliveries` in chronological order through the existing SQLite revision API. Use your registered repo ID, full merge SHAs, verified PR and Actions run numbers and a stable case ID. Preserve older entries. For example, with two releases and a real CI receipt:
+
+```python
+cfg = storage.project(db)
+cfg["deliveries"] = [
+    dict(repo="app", sha=first_merge_sha, pr=10),
+    dict(repo="app", sha=next_merge_sha, pr=11,
+         changes=[dict(case="restore", kind="fix", intent="Restore the last page")],
+         ci=dict(sha=next_merge_sha, run=run_id, result="success")),
+]
+board.configure(root, cfg)
+```
+
+The local Git subject must identify the PR (GitHub merge or squash format). The board compares only milestones on the same ancestry. Changes use `feature`, `fix` or `change`. CI and optional `installed=dict(sha=..., at=...)` are recorded receipts bound to the exact commit. Leave missing evidence out. Pull links supplied as `details.pr` are hints until matched against the configured repository and Git history. A tested PR is distinct from the original code line. A second parent with an identical tree can supply a head test with its own SHA, never a deployment or main CI result.
+
+Set `details.automated=False` on a human decision. Only explicitly subjective cases listed in project `judgmentCases` can close solely by judgment. The recap keeps objective evidence gaps visible and preserves conflicting failures. The underlying reports are unchanged. No schema migration, GitHub write or model connection is needed.
+
 ### User layouts
 
 The viewer stores positions and viewport center/zoom separately for the product overview, system overview and each nested logic graph. Dragging a node saves the surrounding arrangement. A new node yields to existing positions. Keep IDs stable across edits, renames and reordering. Never reuse IDs for unrelated elements. Recompute case indices after reordering. When IDs are omitted the configurator can reuse unique page names, but cannot infer a rename. Reset affects only the current level. A stale browser cannot overwrite another tab's saved arrangement. Layout saves do not change project revisions or evidence.
+
+### Evidence triage
+
+Add named groups to the trusted project via board.configure. Projects without
+impact.triage keep the legacy queue. Run `plan --triage --freeze` to opt in on
+a single plan, including a pinned --target replay. Existing frozen lists remain
+available. No database migration or background model is needed.
+
+```json
+{"impact":{"triage":{
+  "reading":{"cases":["open","resume"],"reason":"Reader and local cache",
+    "paths":{"app":[["reader.js","function load(","function close("],"cache.js"]}},
+  "release":{"cases":["main-ci"],"reason":"Verify the merge SHA","when":"merge"}
+}}}
+```
+
+The agent maps case IDs to complete behavior boundaries including callers and
+shared helpers. Each case belongs to at most one group. Include all watched
+repositories. A literal file compares complete Git blobs. A [path, start, end]
+entry compares exact bytes from a unique marker up to but excluding a second
+unique marker. Missing, ambiguous or changed ranges require investigation.
+The comparison cannot prove that a dependency map is complete. Dirty trees,
+unmapped paths and missing groups block reuse of shared hits. Explicit risks,
+failures, changed criteria and manual requests take precedence.
+
+Open 分流依据 or 增量验收 for explanations. plan.selected is the daily work queue.
+triage shows shared cases routed to retest, reuse, merge or process. The latter
+two require explicit when settings and independent follow-up. Neither is a
+pass. Older proof stays tied to its commit. Inspect sample, ordered by higher
+integer priority then oldest evidence. A failed sample widens its group.
+Freeze before comparison. Changed inputs invalidate old advice. Never count
+missing reference failures as proof of zero missed defects.
 
 ## Reconciliation
 

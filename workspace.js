@@ -148,8 +148,8 @@ function allSearch(){
     const leaf=targets.filter(t=>!t.product&&t.owner===c.node&&c.steps.includes(t.n.id))
       .sort((a,b)=>b.labels.length-a.labels.length)[0];
     const detail=[...(leaf?.labels||[folder(pageNode),pageNode.name]),c.platform,c.name].filter(Boolean).join(" / ");
-    result.push({op:"case",key,name:c.name,detail,s:c.status,
-      text:[detail,c.input,c.expect,c.layer].join(" ").toLowerCase(),action:()=>goCase(key)});
+    result.push({op:"case",key,name:c.name,detail,s:c.lane==="impact"?"impact":c.status,
+      text:[key,detail,c.input,c.expect,c.layer].join(" ").toLowerCase(),action:()=>goCase(key)});
   }
   return result;
 }
@@ -158,24 +158,58 @@ lookup.onkeydown=e=>{
   if(e.key==="Enter")$("matches").querySelector("button")?.click();
   if(e.key==="Escape"){lookup.value="";filterTree()}
 };
+const triageLabels={reuse:"沿用旧证据",retest:"Codex 补测",merge:"合并后核验",process:"流程纠偏"};
+function triageView(p){
+  if(!p.triage)return "";
+  return '<section class="triage"><h3>复测分流</h3><p class="note">沿用保留原实测版本。抽查失败会暂停同组沿用。</p>'+
+    ["retest","reuse","merge","process"].map(type=>{
+      const keys=p.triage[type];
+      if(!keys.length)return "";
+      return '<details><summary>'+triageLabels[type]+' · '+keys.length+'</summary>'+
+        keys.map(k=>{
+          const row=p.items[k];
+          return '<details class="proof"><summary>'+esc(row.name)+' · '+esc(k)+'</summary>'+
+            field("分流依据",row.proof.join("\n"))+field("原实测",date(row.at)+" · "+row.run)+
+            field("原版本 → 目标",Object.entries(row.base).map(([repo,v])=>
+              repo+" "+v.slice(0,10)+" → "+(row.target[repo]||"").slice(0,10)).join("\n"))+'</details>';
+        }).join("")+'</details>';
+    }).join("")+'</section>';
+}
 function laneBadge(c){
+  if(c.lane==="verify"&&c.status==="stale"&&["fail","blocked"].includes(c.history[0]?.status))
+    return badge(c.history[0].status);
+  if(c.triage&&c.lane==="impact")return '<span class="status impact">'+triageLabels[c.triage]+'</span>';
+  if(c.requested)return '<span class="status warn">手动复测</span>';
+  if(c.lane==="verify"&&c.status==="pass")return '<span class="status warn">待复测</span>';
+  if(c.lane==="impact")return badge("impact");
   return c.lane==="todo"?'<span class="status warn">'+phases[c.phase]+'</span>':badge(c.status);
 }
-const lanes={todo:"待推进",verify:"待验证",accepted:"已验收"};
+const lanes={todo:"待推进",verify:"待验证",impact:data.selection?.triage?"分流依据":"影响待核",accepted:"已验收"};
 function laneView(key){
+  if(key==="impact"&&data.selection?.triage)return dialog("分流依据",triageView(data.selection));
   const list=cases.filter(([,c])=>c.lane===key);
   const action={review:"你选定版本",planned:"Agent 开发",building:"Agent 开发中",ready:"Agent 验证"};
   const body=flow.map((n,i)=>{
     const set=list.filter(([,c])=>c.node===i);
     if(!set.length)return "";
-    return '<h3 class="section">'+esc(n.name)+' · '+set.length+'</h3>'+set.map(([k,c])=>
-      btn("case",k,'<span>'+esc(c.name)+'<small>'+esc([c.platform,key==="accepted"?"查看证据":action[c.phase]].filter(Boolean).join(" · "))+
-        '</small></span>'+laneBadge(c),"","result")).join("");
+    const grouped=key==="impact";
+    const files=[...new Set(set.flatMap(([,c])=>c.hits))];
+    const title=esc(n.name)+' · '+set.length;
+    return (grouped?'<details><summary>'+title+'</summary><div class="content">'+
+      field("命中共享文件",files.join("、")):'<h3 class="section">'+title+'</h3>')+set.map(([k,c])=>
+      btn("case",k,'<span>'+esc(c.name)+'<small>'+esc([c.platform,grouped?"核对影响":key==="accepted"?"查看证据":action[c.phase]].filter(Boolean).join(" · "))+
+        '</small></span>'+laneBadge(c),"","result")).join("")+(grouped?"</div></details>":"");
   }).join("");
-  dialog(lanes[key]+" · "+list.length,body||'<p class="note">暂无事项</p>');
+  const note=key==="impact"?'<p class="note">上次通过，仅命中共享文件。按流程核对影响，确认受影响后复测。不计入日常复测，旧证据不自动转为通过。</p>':"";
+  const files=new Map();
+  if(key==="impact")for(const [,c] of list)for(const path of c.hits)files.set(path,(files.get(path)||0)+1);
+  const summary=files.size?'<details><summary>共享文件 · '+files.size+'</summary><div class="content">'+
+    [...files].sort((a,b)=>b[1]-a[1]).map(([file,n])=>'<p class="spread">'+esc(file)+'<b>'+n+' 项</b></p>').join("")+
+    '<p class="note">同一用例可命中多个文件，数量不累加。</p></div></details>':"";
+  dialog(lanes[key]+" · "+list.length,note+summary+(body||'<p class="note">暂无事项</p>'));
 }
 $("lanes").innerHTML=Object.entries(lanes).map(([k,title])=>btn("lane",k,
-  '<i class="signal '+k+'"></i>'+title+'<small>'+cases.filter(([,c])=>c.lane===k).length+'</small>')).join("");
+  '<i class="signal '+k+'"></i>'+title+'<small>'+(k==="impact"&&data.selection?.triage?"查看":cases.filter(([,c])=>c.lane===k).length)+'</small>')).join("");
 $("bin").innerHTML=icon("history")+"回收站 <small>"+archived.length+"</small>";
 $("bin").onclick=()=>dialog("回收站",archived.map((entry,i)=>'<div class="box"><div class="spread"><b>'+
   esc(entry.n.name)+'</b>'+btn("restore",i,"恢复","","active")+'</div><p>已暂停 · '+entry.n.reviewState.versions.length+
@@ -251,6 +285,7 @@ async function decide(n,action,edition){
 function workspaceAction(a,k,i){
   switch(a){
     case "project":modal.project(i);break;
+    case "recap":openRecap();break;
     case "selection":showPlan(k==="saved");break;
     case "planFilter":modal.filterPlan(k);break;
     case "lane":laneView(k);break;
@@ -277,6 +312,31 @@ function workspaceAction(a,k,i){
 const planLabels={must:"必测",related:"关联回归",candidate:"候选复测",expand:"扩大验证",
   routine:"常规检查",reuse:"沿用建议",blocked:"受阻",todo:"待推进"};
 $("lanes").insertAdjacentHTML("afterend",btn("selection","",icon("tests")+"增量验收"+icon("right"),"查看选测理由与历史对照","planLink"));
+function scopeControls(p){
+  const manual=p.manual;
+  const count=id=>Object.values(p.items).filter(r=>r.phase==="ready"&&(id==="*"||r.page===id)).length;
+  const option=(id,title)=>'<option value="'+esc(id)+'">'+esc(title)+' · '+count(id)+'</option>';
+  const entries=data.flow.filter(page=>count(page.id)).map(page=>option(page.id,page.name));
+  const pending=manual&&(manual.stale||manual.pending.length);
+  const title=manual?.scope==="*"?"整个项目":data.flow.find(page=>page.id===manual?.scope)?.name;
+  return (manual?'<p class="note">'+esc(title||"上次范围")+" · "+
+    (manual.stale?"版本或工作区已改变，手动清单已暂停":"手动复测剩余 "+manual.pending.length+" 项")+"</p>":"")+
+    (live&&entries.length?'<div class="scopeBar"><select aria-label="复测范围" '+(p.dirty?"disabled":"")+'>'+
+    entries.join("")+option("*","整个项目")+'</select><button class="queueScope" '+(p.dirty?"disabled":"")+'>生成复测清单</button>'+
+    (pending?'<button class="cancelScope">取消手动复测</button>':"")+'</div>'+
+    '<p class="note">'+(p.dirty?"请先固定代码版本并清理工作区。":"仅追加待验证用例，由 Codex 按清单执行。不会自动运行或改写旧结果。")+'</p>':"");
+}
+async function requestScope(scope){
+  const plan=data.selection;
+  const title=modal.querySelector(".scopeBar select").selectedOptions[0].textContent;
+  if(!confirm(scope?"为「"+title+"」生成复测清单？将替换之前的手动范围，保留日常必测。":"取消手动清单？日常必测和历史证据都会保留。"))return;
+  try{
+    const response=await fetch("retest",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({workspace:data.workspace,snapshot:plan.snapshot,scope})});
+    if(!response.ok)throw Error();
+    location.reload();
+  }catch{notice("清单未更新，请刷新核对项目和代码版本");}
+}
 function showPlan(saved=false){
   const p=saved?data.frozen:data.selection;
   const diff=p.comparison,rows=Object.entries(p.items);
@@ -286,6 +346,9 @@ function showPlan(saved=false){
   const list=(name,keys)=>field(name,namesOf(keys));
   const stats=(value,label)=>'<div><strong>'+value+'</strong><span>'+label+'</span></div>';
   const total=p.selected.length;
+  const queued=new Set(p.selected), deferred=new Set(p.deferred||[]);
+  const pending=new Set(p.manual?.stale?[]:p.manual?.pending||[]);
+  const tag=(k,r)=>pending.has(k)?"手动复测":r.triage?triageLabels[r.triage]:deferred.has(k)?"待核":planLabels[r.action];
   const stale=saved&&!p.replay&&p.snapshot!==data.selection.snapshot;
   const tabs=btn("selection","", "当前工作区","",saved?"":"active")+
     (data.frozen?btn("selection","saved",data.frozen.replay?"历史回放":"冻结清单","",saved?"active":""):"");
@@ -299,27 +362,33 @@ function showPlan(saved=false){
   dialog("增量验收",'<nav class="planTabs">'+tabs+'</nav><p class="note">'+
     esc([p.label||"本地选测建议","R"+p.revision,p.assisted?"含 Codex 建议":"本地规则",p.at&&date(p.at)].filter(Boolean).join(" · "))+
     '</p>'+(stale?'<p class="caution">快照已变化，请重新评估。此清单仅供追溯。</p>':"")+
-    '<div class="planStats">'+stats(total,"专项复测")+stats(p.counts.reuse||0,"建议沿用")+
+    '<div class="planStats">'+stats(total,"专项复测")+stats(saved?p.counts.reuse||0:[...deferred].filter(k=>!queued.has(k)).length,saved?"建议沿用":"暂不复测")+
     stats(p.counts.blocked||0,"受阻")+stats(p.unknown.length,"未归类")+'</div>'+
-    '<p class="note">专项含必测、关联、候选和扩测。仅提供建议，保留原验收状态。'+
+    (saved?"":scopeControls(p))+triageView(p)+
+    '<p class="note">'+(saved?"此清单保留生成时的选测范围。":p.triage?"Codex 处理补测和抽查，沿用不生成新通过记录。":"仅共享文件命中时先核对影响，未归类文件单列。")+
+    (p.ignored?.length?"已按项目规则过滤 "+p.ignored.length+" 个文件，显式依赖仍生效。":"")+
     (p.remote?"已请求远端比对，查看各仓库结果。":"未查询远端。")+'</p>'+
+    (p.ignored?.length?'<details><summary>查看忽略路径</summary>'+field("已过滤普通匹配",p.ignored.join("、"))+'</details>':"")+
     (p.unknown.length?field("未归类 · 先核对影响",p.unknown.join("、")):"")+
     (p.sample.length?list("建议抽查",p.sample):"")+comparison+
-    '<div class="planGroups">'+btn("planFilter","","全部 "+rows.length,"","active")+groups+'</div>'+
+    '<div class="planGroups">'+btn("planFilter","selected","本次复测 "+total)+btn("planFilter","","全部 "+rows.length)+groups+'</div>'+
     '<div class="planRows"></div>',"planDialog");
+  const start=modal.querySelector(".queueScope"), cancel=modal.querySelector(".cancelScope");
+  if(start)start.onclick=()=>requestScope(modal.querySelector(".scopeBar select").value);
+  if(cancel)cancel.onclick=()=>requestScope("");
   const order=Object.keys(planLabels);
   rows.sort((a,b)=>order.indexOf(a[1].action)-order.indexOf(b[1].action));
   modal.filterPlan=id=>{
     modal.querySelectorAll("[data-op=planFilter]").forEach(b=>b.classList.toggle("active",b.dataset.key===id));
-    modal.querySelector(".planRows").innerHTML=rows.filter(([,r])=>!id||r.action===id).map(([k,r])=>
-      '<details><summary><span class="planTag">'+esc(planLabels[r.action])+'</span>'+esc(r.name)+'</summary><div class="content">'+
-      field("本地判断 · "+planLabels[r.local],r.reasons.join("\n"))+
+    modal.querySelector(".planRows").innerHTML=rows.filter(([k,r])=>id==="selected"?queued.has(k):!id||r.action===id).map(([k,r])=>
+      '<details><summary><span class="planTag">'+esc(tag(k,r))+'</span>'+esc(r.name)+'</summary><div class="content">'+
+      (r.proof?field("分流依据",r.proof.join("\n")):"")+field("本地判断 · "+planLabels[r.local],r.reasons.join("\n"))+
       (r.advice?field("Codex 建议 · "+planLabels[r.advice.action],r.advice.reason):"")+
       field("上次实测",names[r.previous]+" "+date(r.at)+" · "+versions(r.base))+
       field("目标提交",versions(r.target)+(p.dirty?" · 含工作区差异":""))+
       (diff?field("对照实测",names[diff.outcomes[k]]||"暂无对应证据"):"")+
       '<small>'+esc(k)+'</small></div></details>').join("");
   };
-  modal.filterPlan("");
+  modal.filterPlan(!saved&&(total||p.triage)?"selected":"");
   modal.scrollTop=0;
 }

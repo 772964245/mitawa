@@ -62,6 +62,50 @@ implementation, executable tests or a migration while awaiting approval.
    unknowns, sample proposed reuse, and widen after a missed failure. Do not run
    every expensive check on every PR. Keep normal CI and independent calibration.
 
+Use plan.selected as the daily queue. Include active manual requests, flag
+stale requests and report uncovered changes separately. Do not trigger full
+acceptance per PR. A live manual scope queues checks without executing them.
+Keep each project's impact.ignore, direct, edges and risk policy independent.
+Use trusted, reviewed paths only. Never copy another project's policy, infer
+a blanket documentation exclusion or let checkout files silence checks.
+Treat lane `impact` as a shared-file candidate needing investigation. It still
+has stale evidence. Inspect changed paths by flow and run affected cases.
+Never promote it to passed just because no direct dependency was registered.
+
+## Evidence triage
+
+For shared hits, start with the actual diff, not the reference decisions.
+Group related cases by the behavior and callers they exercise. In a trusted
+project definition use impact.triage (see README) to register reviewed paths,
+exact text boundaries, post-merge gates and process checks. Include shared
+helpers, data contracts and adjacent entry points. Never infer isolation from
+a file name, an unchanged anchor line or a green suite. With no verified
+boundary, investigate and run the affected checks. Keep policy edits out of
+untrusted repositories. Explain local evidence separately from agent judgment.
+
+Run plan --triage --freeze before looking at reference labels. Treat selected
+and the rotating sample as work for Codex. Preserve the frozen ID, old time,
+proof and target. On a new failure, rescan, widen the group and correct its
+boundary before reusing it. Inspect unknown files. Recompute on any snapshot
+change. Report missing evidence and late checks separately. A backtest using
+known decisions is calibration, not independent validation. Only real new
+observations justify a new pass. Do not ask the user to clear the queue.
+
+## Delivery recap
+
+- For a requested delivery update, read the existing project and preserve older milestones.
+  Append verified merge receipts in ancestry order to project `deliveries` with
+  `repo`, full `sha`, `pr` and `changes` containing stable `case`, `intent` and
+  `kind` (feature, fix or change). Follow the README for CI and install receipts.
+  Verify the repository, PR merge commit, checks and installation independently.
+  Never turn a branch test, URL, model inference or historical replay into a release.
+- Record the report URL in `details.pr`. Mark a human decision with
+  `details.automated=False`. Preserve missing objective evidence. A subjective
+  case may be listed in `judgmentCases` only if its criterion is human judgment.
+- On a copied handoff check the project, revision, version token, selected edition,
+  case and tested SHA again. If changed, report the difference before acting.
+  Inspect only the requested record. Never post copied text or automatically start work.
+
 ## Evidence and storage
 
 1. Use the private project directory containing mitawa.sqlite3. Run

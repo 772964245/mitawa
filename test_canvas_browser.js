@@ -93,6 +93,16 @@
     check(el(".preview").src !== imageSrc && el(".preview").height > el(".preview").width, "H5 companion");
     button("platform", "web");
     check(el(".preview").src === imageSrc, "restore Web");
+    const beforeRecap=world.style.transform;
+    button("lane","impact");
+    contains("#modal","影响待核");
+    button("dismiss");
+    button("recap");
+    contains("#modal","交付回顾");
+    contains("#modal","基线");
+    contains("#modal","断网重启后阅读");
+    button("dismiss");
+    check(world.style.transform===beforeRecap,"recap does not move canvas");
     const input=el("#lookup");
     input.value="按用户读取索引";
     input.dispatchEvent(new Event("input"));
@@ -110,6 +120,18 @@
     contains("#modal", "增量验收");
     contains("#modal", "当前工作区");
     check(el("#modal .planRows details"), "missing selection reasons");
+    button("dismiss");
+    const sampleKey=Object.keys(data.selection.items)[0];
+    const sampleItem=data.selection.items[sampleKey];
+    sampleItem.triage="reuse";
+    sampleItem.proof=["example boundary <script>"];
+    data.selection.triage={reuse:[sampleKey],merge:[],process:[],retest:[]};
+    button("lane","impact");
+    contains("#modal","沿用旧证据");
+    el(".triage summary").click();
+    el(".triage .proof summary").click();
+    contains("#modal","example boundary <script>");
+    check(!document.querySelector(".triage script"),"proof must be plain text");
     button("dismiss");
     document.body.dataset.smoke = "passed";
   } catch (error) {

@@ -1,0 +1,32 @@
+#library .recapLink{display:flex;align-items:center;gap:8px;margin-bottom:8px;background:#edf3ff;color:#274cbb;font-weight:600}
+.recapLink .chev{margin-left:auto}
+.recapDialog{width:min(980px,95vw);padding:24px 28px;font-size:14px}
+.recapDialog h3{margin:21px 0 10px;font-size:16px}
+.recapDialog .note{font-size:13px;margin:10px 0}
+.recapBar,.recapProgress{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:15px 0 8px}
+.recapBar select{padding:7px 10px;max-width:100%;border:1px solid var(--line);border-radius:8px;background:white;color:inherit;font:inherit}
+.recapBar button{font-size:13px}
+.recapBar select:nth-of-type(2){margin-left:auto}
+.recapProgress{justify-content:space-between;padding:11px 15px;background:#f4f7fb;border-radius:10px;font-size:13px;margin:5px 0}
+.recapAlert{padding:10px;background:#fff3dc;color:#874c09;border-radius:8px}
+.recapRow{margin:6px 0}
+.recapRow>summary,.recapTitles{display:grid;align-items:center;gap:14px;padding:14px 16px;grid-template-columns:90px 1fr 2fr 95px;line-height:1.55}
+.recapRow>summary::after{display:none}
+.recapRow.change>summary,.recapTitles{grid-template-columns:1.1fr 1.65fr 100px}
+.recapTitles{font-size:12px;color:var(--muted);padding-block:3px}
+.recapRow small{display:block;color:var(--muted);margin-top:5px}
+.recapRow em{color:#3155d8;font-size:13px;text-align:right;font-style:normal}
+.recapState{font-size:12px;text-align:center;padding:5px;border-radius:8px;background:#fff2df;color:#945410}
+.recapState.fail{background:#ffeded;color:#a82025}
+.recapState.pass{background:#e2f5ee;color:#08785e}
+.recapProof{border-top:1px solid var(--line);padding:16px;background:#f8faff;border-radius:0 0 12px 12px}
+.recapProof p{white-space:pre-line;font-size:13px;margin:4px 0 12px}
+.recapProof details{background:white}
+.recapProof details[open]{padding:10px}
+.recapProof button{background:#e9efff;color:#274cbb}
+.copyArea textarea{width:100%;min-height:130px;margin:12px 0;padding:10px;color:inherit;background:white;font:inherit}
+@media(max-width:720px){
+  .recapDialog{padding:16px}.recapTitles{display:none}
+  .recapRow>summary,.recapRow.change>summary{grid-template-columns:1fr;gap:8px}
+  .recapBar select:nth-of-type(2){margin-left:0}.recapState{justify-self:start}
+}
