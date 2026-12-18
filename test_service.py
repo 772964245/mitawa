@@ -122,3 +122,18 @@ class ServiceTests(unittest.TestCase):
         self.assertNotEqual(first, board.refresh(root, welcome=True))
         self.assertEqual(board.brief(board.collect(root))["cases"]["save"]["status"],
                          "unverified")
+
+
+class StartupTests(unittest.TestCase):
+    def test_slow_initial_render_and_invalid_version(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("service.http.client.HTTPConnection") as factory:
+            app = service.Service(Path(tmp), 42)
+            app.state.mkdir(parents=True)
+            (app.state / "mitawa.sqlite3").touch()
+            response = factory.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"f" * 64
+            self.assertTrue(app.ready())
+            self.assertGreaterEqual(factory.call_args.kwargs["timeout"], 5)
+            response.read.return_value = b"loading"
+            self.assertFalse(app.ready())

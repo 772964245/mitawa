@@ -66,7 +66,7 @@ class Service:
 
     def ready(self):
         # Connect directly to loopback, without proxies or redirects.
-        conn = http.client.HTTPConnection(HOST, PORT, timeout=1)
+        conn = http.client.HTTPConnection(HOST, PORT, timeout=10)
         try:
             conn.request("GET", "/version")
             response = conn.getresponse()

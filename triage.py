@@ -48,13 +48,17 @@ def paths(cfg, key):
 
 
 def reader(cfg):
-    @lru_cache(maxsize=128)
-    def blob(repo, sha, path, markers):
+    @lru_cache(maxsize=32)
+    def contents(repo, sha, path):
         if not re.fullmatch("[0-9a-f]{40,64}", sha):
             raise ValueError("Unknown version")
         cmd = ["git", "--no-optional-locks", "-C", str(Path(cfg["repos"][repo]["path"]).expanduser()),
                "cat-file", "blob", sha+":"+path]
-        data = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=10)
+        return subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=10)
+
+    @lru_cache(maxsize=128)
+    def blob(repo, sha, path, markers):
+        data = contents(repo, sha, path)
         if markers:
             start, end = [m.encode() for m in markers]
             if data.count(start) != 1 or data.count(end) != 1:
