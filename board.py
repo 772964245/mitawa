@@ -356,6 +356,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
         history = storage.runs(db)
         reviews = workflow.states(db, cfg, history) if cfg else {}
         workspace = workflow.identity(db)
+        serial, request = selection.request_state(db) if not targets else (0, {})
         frozen = selection.latest(db)
         replays = recap.replays(db, history, frozen)
     if not cfg:
@@ -372,6 +373,11 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
             if not re.fullmatch(r"[a-f0-9]{40,64}", sha) or git(repo, "rev-parse", sha+"^{commit}") != sha:
                 raise ValueError("Invalid target commit")
             repo.update(ref=sha, working=False)
+    policy = cfg.get("impact", {})
+
+    def scan(repo, sha):
+        return selection.filter_files(changed(cfg["repos"][repo], sha, remote), repo, policy)
+
     watches = {}
     for entry in [*cfg["flow"], *cfg["cases"].values()]:
         for repo, patterns in entry.get("watch", {}).items():
@@ -407,7 +413,7 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
                     try:
                         sha = git(spec, "rev-parse", "--verify", "--end-of-options",
                                   spec.get("ref", "HEAD") + "^{commit}")
-                        board["scans"][scope] = changed(spec, sha, remote)
+                        board["scans"][scope] = scan(repo, sha)
                     except (KeyError, OSError, subprocess.SubprocessError):
                         board["scans"][scope] = dict(files=[], unknown=True, remote="未查询")
             continue
@@ -426,13 +432,14 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
             scope = repo + "@" + rev[:12]
             page_scans[item["node"]].add(scope)
             if scope not in board["scans"]:
-                board["scans"][scope] = changed(cfg["repos"][repo], rev, remote)
+                board["scans"][scope] = scan(repo, rev)
             diff = board["scans"][scope]
             if diff.get("unknown"):
                 item["alerts"].append(repo + " 比对不完整")
             direct = cfg.get("impact", {}).get("direct", {}).get(key, {}).get(repo, [])
-            for path in diff["files"]:
-                if any(fnmatch.fnmatchcase(path, p) for p in patterns + direct):
+            for path in diff["files"] + diff.get("ignored", []):
+                patterns_for_path = direct if path in diff.get("ignored", []) else patterns + direct
+                if any(fnmatch.fnmatchcase(path, p) for p in patterns_for_path):
                     item["hits"].append(repo + "/" + path)
     for k,case in board["cases"].items():
         case["status"] = case_status(case)
@@ -464,14 +471,39 @@ def collect(root, remote=False, welcome=False, *, targets=None, advice=None):
         node["status"] = aggregate(states)
     board["unmapped"] = [s + "/" + p for s, d in board["scans"].items() for p in d["files"]
                          if not any(fnmatch.fnmatchcase(p, w) for w in watches.get(s.split("@")[0], ()))]
-    board["selection"] = selection.propose(board, cfg, advice, frozen if not targets else None)
     board["replays"] = replays
     recap.enrich(board, cfg, git)
-    selection.split_shared_hits(board, cfg)
+    board["selection"] = selection.propose(board, cfg, advice, frozen if not targets else None,
+                                            replay=bool(targets), serial=serial)
+    board["selection"]["serial"] = serial
+    selection.apply_scope(board, request, history)
     board["selection"]["observedRuns"] = len(history)
     if frozen:
         board["frozen"] = frozen
     return board
+
+
+def retest(root, payload):
+    """Persist an explicit queue, not an execution or a change to any receipt."""
+    current = collect(root)
+    plan = current["selection"]
+    scope = payload["scope"]
+    if (payload["workspace"] != plan["workspace"] or payload["snapshot"] != plan["snapshot"]
+            or (scope and plan["dirty"])):
+        raise storage.LayoutConflict()
+    targets = {k: row["target"] for k, row in plan["items"].items()
+               if row["phase"] == "ready" and (scope == "*" or row["page"] == scope)}
+    if scope != "" and not targets:
+        raise ValueError("No ready cases in scope")
+    request = dict(scope=scope, targets=targets, revision=plan["revision"], runCount=plan["observedRuns"])
+    with storage.connect(root, write=True) as db:
+        if (workflow.identity(db) != plan["workspace"] or storage.latest(db) != plan["revision"]
+                or selection.request_state(db)[0] != plan["serial"]
+                or db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] != plan["observedRuns"]):
+            raise storage.LayoutConflict()
+        storage.insert(db, "scans", dict(at=storage.timestamp(), fingerprint="retest-v1:"+plan["snapshot"]),
+                       {"request": request})
+        return selection.request_state(db)[0]
 
 
 def plan(root, *, baseline=None, targets=None, advice=None, freeze=False, label="", online=False):
@@ -507,6 +539,7 @@ def brief(board):
     out["workspace"] = board.get("workspace")
     if "selection" in board:
         out["selection"] = board["selection"]["counts"]
+        out["retest"] = {k: board["selection"].get(k) for k in ("selected", "manual", "ignored", "deferred")}
     out["reviews"] = {p["id"]:{k:v for k,v in p["reviewState"].items() if k!="log"}
                       for p in board["flow"] if "reviewState" in p}
     for key, case in board["cases"].items():
@@ -621,6 +654,10 @@ def make_server(root, port, remote=False, welcome=False, interval=20):
                     generation = storage.save_layout(directory, payload)
                 elif route == "/navigation":
                     generation = workflow.save_navigation(directory, payload)
+                elif route == "/retest":
+                    with lock:
+                        generation = retest(directory, payload)
+                        cache.pop(uid,None)
                 elif route == "/review" and payload.get("action") in ("approve","trash","restore","fork"):
                     with lock:
                         generation = workflow.change(directory,payload)

@@ -183,9 +183,13 @@ class RecapTests(unittest.TestCase):
         self.assertEqual(b["cases"]["a"]["status"], "stale")
         self.assertEqual(board.brief(b)["cases"]["a"]["lane"], "impact")
         self.assertEqual(b["cases"]["b"]["lane"], "verify")
-        self.assertIn("a", b["selection"]["selected"])
+        self.assertNotIn("a", b["selection"]["selected"])
+        sha = self.commit("Shared change")
+        replay = board.plan(self.root, targets={"app": sha})
+        self.assertIn("a", replay["selected"])
         (self.repo / "outside").write_text("unknown")
-        self.assertEqual(self.data()["cases"]["a"]["lane"], "verify")
+        self.assertEqual(self.data()["selection"]["unknown"], ["app/outside"])
+        self.assertEqual(self.data()["cases"]["a"]["lane"], "impact")
 
     def test_shared_direct_risk_and_failure_cannot_be_deferred(self):
         self.cfg["cases"]["b"] = dict(name="Other", expect="ok", watch={"app": ["entry"]})

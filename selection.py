@@ -1,6 +1,7 @@
 """Advisory selection. Plans and comparisons never change acceptance evidence."""
 from collections import Counter
 import fnmatch
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -51,10 +52,16 @@ def validate(cfg):
             repo in known and isinstance(globs, list) and globs and
             all(isinstance(p, str) and p for p in globs) for repo, globs in patterns.items())
 
-    if (not isinstance(policy, dict) or set(policy) - {"direct", "boundaries", "edges", "routine", "risk"}
+    if (not isinstance(policy, dict) or set(policy) - {"direct", "boundaries", "edges", "routine", "risk", "ignore"}
             or not keys(policy.get("routine", []))
             or not watches(policy.get("risk", {}), cfg.get("repos", {}))):
         raise ValueError("Invalid impact policy")
+    ignored = policy.get("ignore", {})
+    if not isinstance(ignored, dict) or any(
+            repo not in cfg.get("repos", {}) or not isinstance(lines, list)
+            or any(not isinstance(line, str) or "\n" in line or "\0" in line for line in lines)
+            for repo, lines in ignored.items()):
+        raise ValueError("Invalid impact.ignore")
     for field in ("direct", "boundaries", "edges"):
         mapping = policy.get(field, {})
         if not isinstance(mapping, dict) or not set(mapping) <= cases.keys():
@@ -69,6 +76,46 @@ def matches(paths, patterns):
                for repo, globs in patterns.items() for pattern in globs for path in paths)
 
 
+def ignored_path(path, rules):
+    """Match path components, without consulting the checkout or Git's own excludes."""
+    parts = path.split("/")
+
+    def applies(line):
+        directory = line.endswith("/")
+        pattern = line.rstrip("/")
+        if "/" not in pattern:
+            return any(fnmatch.fnmatchcase(part, pattern)
+                       for part in (parts[:-1] if directory else parts))
+        tokens = pattern.lstrip("/").split("/")
+
+        @lru_cache(None)
+        def walk(i, j):
+            if i == len(tokens):
+                return not directory or j < len(parts)
+            if j == len(parts):
+                return False
+            if tokens[i] == "**":
+                return walk(i+1, j) or walk(i, j+1)
+            return fnmatch.fnmatchcase(parts[j], tokens[i]) and walk(i+1, j+1)
+
+        return walk(0, 0)
+
+    for line in reversed(rules):
+        if line and not line.startswith("#") and applies(line[1:] if line.startswith("!") else line):
+            return not line.startswith("!")
+    return False
+
+
+def filter_files(scan, repo, policy):
+    rules = policy.get("ignore", {}).get(repo, [])
+    if rules:
+        skipped = [p for p in scan["files"] if ignored_path(p, rules)
+                   and not matches([repo+"/"+p], policy.get("risk", {}))]
+        scan["ignored"] = skipped
+        scan["files"] = sorted(set(scan["files"]) - set(skipped))
+    return scan
+
+
 def boundary_intact(last, paths, watch, configured):
     # A model cannot supply its own proof. Check the project's pre-existing
     # dependency boundary or the code anchors verified with the previous run.
@@ -80,11 +127,18 @@ def boundary_intact(last, paths, watch, configured):
                                link["repo"]+"/"+link["path"] not in paths for link in links)
 
 
-def propose(data, cfg, advice=None, frozen=None):
+def propose(data, cfg, advice=None, frozen=None, *, replay=False, serial=0):
     scans = data["scans"]
     unknown = sorted({s.split("@", 1)[0] + "/" + s.split("/", 1)[1] for s in data["unmapped"]})
     policy = cfg.get("impact", {})
+    ignored = sorted({scope.split("@")[0]+"/"+path for scope, scan in scans.items()
+                      for path in scan.get("ignored", [])})
     items = {}
+    uncertain = set()
+    owners = Counter()
+    for path in {p for case in data["cases"].values() for p in case["hits"]}:
+        owners[path] = sum(matches([path], cfg["cases"][k]["watch"])
+                           for k, c in data["cases"].items() if c["lane"] != "trash")
     boundaries = {}
     widen = set()
     if frozen:
@@ -100,7 +154,7 @@ def propose(data, cfg, advice=None, frozen=None):
         hits = list(case["hits"])
         reasons = list(case["alerts"])
         watch = cfg["cases"][key]["watch"]
-        missing = not watch or not last
+        missing = not last or (replay and not watch)
         paths = []
         targets = {}
         for repo in watch:
@@ -113,10 +167,10 @@ def propose(data, cfg, advice=None, frozen=None):
         for path in paths:
             if path not in hits and matches([path], page.get("watch", {})):
                 hits.append(path)
-        boundaries[key] = boundary_intact(last, paths, watch, policy.get("boundaries", {}).get(key))
+        boundaries[key] = boundary_intact(last, paths + hits, watch, policy.get("boundaries", {}).get(key))
         if hits:
             reasons.append("文件命中 · " + "、".join(hits))
-        direct = matches(paths, policy.get("direct", {}).get(key, {}))
+        direct = matches(paths + hits, policy.get("direct", {}).get(key, {}))
         if direct:
             reasons.append("直接依赖发生变化")
         if last.get("status") == "fail":
@@ -134,6 +188,9 @@ def propose(data, cfg, advice=None, frozen=None):
             reasons.append("同一流程出现漏选失败，暂停沿用")
         if risky:
             reasons.append("共享或高风险路径改动，必要时全量回归")
+        if (unknown and not missing and not risky and not mandatory and last.get("status") == "pass"
+                and last.get("checks") and all(check[0] == "pass" for check in last["checks"])):
+            uncertain.add(key)
         if case["phase"] != "ready":
             action = "todo"
             reasons.append("尚未提交验证 · " + case["phase"])
@@ -161,7 +218,7 @@ def propose(data, cfg, advice=None, frozen=None):
                           rules=case["rules"], phase=case["phase"], required=mandatory,
                           page=page["id"], document=digest(page.get("document")),
                           edition=page.get("reviewState", {}).get("ticket", {}).get("editionId"))
-    snapshot = digest([data["workspace"], data["revision"], scans, items, policy, data["online"]])
+    snapshot = digest([data["workspace"], data["revision"], scans, items, policy, data["online"], serial])
     if advice is not None:
         if not isinstance(advice, dict) or not isinstance(advice.get("items"),dict):
             raise ValueError("Expected snapshot and items")
@@ -192,8 +249,25 @@ def propose(data, cfg, advice=None, frozen=None):
                 item["reasons"].append("未登记为常规检查，保留本地建议")
             else:
                 item["action"] = action
-    # Propagate through explicit edges even when an intermediate case is blocked.
-    queue = [k for k,v in items.items() if v["action"] in SPECIAL or v["required"] or v["hits"]]
+    # Keep historical replay semantics. Daily selection follows one explicit edge only.
+    deferred = set()
+    if not replay:
+        for key, row in items.items():
+            case = data["cases"][key]
+            if row["action"] != "candidate" and not (key in uncertain and row["action"] == "expand"):
+                continue
+            if row.get("advice", {}).get("action") in ("must", "related", "expand"):
+                continue
+            if case.get("assessment", {}).get("state") != "pass":
+                continue
+            observations = case["history"][0].get("observations") or {}
+            if any(not observations.get(t) or observations[t][0] != "pass" for t in case["steps"]):
+                continue
+            if all(owners[p] > 1 for p in case["hits"]):
+                deferred.add(key)
+                row["reasons"].append("未定位到直接改动，核对影响后按需追加")
+    queue = [k for k,v in items.items() if k not in deferred and
+             (v["action"] in SPECIAL or v["required"] or v["hits"])]
     seen = set(queue)
     for source in queue:
         for target in policy.get("edges", {}).get(source, []):
@@ -201,42 +275,56 @@ def propose(data, cfg, advice=None, frozen=None):
                 continue
             row = items[target]
             row["reasons"].append("关联入口 · " + source)
+            deferred.discard(target)
             if row["action"] in ("reuse","candidate","routine"):
                 row["action"] = "related"
-            if target not in seen:
+            if replay and target not in seen:
                 queue.append(target)
                 seen.add(target)
     pool = sorted((k for k,v in items.items() if v["action"]=="reuse"),
                   key=lambda k: (items[k]["at"], digest([snapshot,k])))
     return dict(snapshot=snapshot, revision=data["revision"], workspace=data["workspace"],
-                unknown=unknown, items=items, sample=pool[:1],
+                unknown=unknown, ignored=ignored, deferred=sorted(deferred), items=items, sample=pool[:1],
                 counts=dict(Counter(v["action"] for v in items.values())),
-                selected=sorted(k for k,v in items.items() if v["action"] in SPECIAL),
+                selected=sorted(k for k,v in items.items() if v["action"] in SPECIAL and k not in deferred),
                 dirty=any(s.get("dirty") or s.get("detached") or s.get("branch") or s.get("unknown")
                           or s.get("upstream", s.get("ref")) != s.get("ref") for s in scans.values()),
                 remote=data["online"], assisted=bool(advice))
 
 
-def split_shared_hits(board, cfg):
-    """Separate triage from verification without changing evidence or skipping tests."""
-    items = board["selection"]["items"]
-    owners = Counter()
+def request_state(db):
+    row = db.execute("SELECT id FROM scans WHERE fingerprint GLOB 'retest-v1:*' ORDER BY id DESC LIMIT 1").fetchone()
+    return (row[0], storage.extra(db, "scans", row[0])["request"]) if row else (0, {})
 
-    def shared(path):
-        if path not in owners:
-            owners[path] = sum(matches([path], cfg["cases"][k]["watch"]) for k in items)
-        return owners[path] > 1
 
-    for key, item in items.items():
+def apply_scope(board, request, history):
+    plan = board["selection"]
+    selected = set(plan["selected"])
+    for key in plan["deferred"]:
         case = board["cases"][key]
-        if (case["lane"] != "verify" or item["action"] != "candidate"
-                or item["previous"] != "pass" or case["assessment"]["state"] != "pass"
-                or not case["hits"] or not all(map(shared, item["hits"]))):
-            continue
-        observations = case["history"][0].get("observations") or {}
-        if any(not observations.get(step) or observations[step][0] != "pass" for step in case["steps"]):
-            continue
-        case["lane"] = "impact"
+        if case["hits"]:
+            case["lane"] = "impact"
+    if request.get("scope"):
+        targets = request["targets"]
+        stale = (request["revision"] != plan["revision"] or plan["dirty"] or
+                 any(plan["items"].get(k, {}).get("target") != v for k,v in targets.items()))
+        pending = set(targets)
+        if not stale:
+            for run in history[:max(0, len(history)-request["runCount"])]:
+                k = run["case"]
+                if k not in pending or run["versions"] != targets[k]:
+                    continue
+                case = board["cases"][k]
+                if (case["history"] and case["history"][0] is run
+                        and run["revision"] == plan["revision"] and case["status"] in ("pass", "fail")):
+                    pending.remove(k)
+            selected.update(pending)
+        plan["manual"] = dict(scope=request["scope"], stale=stale, pending=sorted(pending))
+    for k in selected:
+        case = board["cases"][k]
+        case["lane"] = "verify"
+        case["requested"] = not plan.get("manual", {}).get("stale") and k in plan.get("manual", {}).get("pending", [])
+    plan["selected"] = sorted(selected)
 
 
 def latest(db):

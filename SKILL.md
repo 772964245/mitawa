@@ -62,6 +62,12 @@ implementation, executable tests or a migration while awaiting approval.
    unknowns, sample proposed reuse, and widen after a missed failure. Do not run
    every expensive check on every PR. Keep normal CI and independent calibration.
 
+Use plan.selected as the daily queue. Include active manual requests, flag
+stale requests and report uncovered changes separately. Do not trigger full
+acceptance per PR. A live manual scope queues checks without executing them.
+Keep each project's impact.ignore, direct, edges and risk policy independent.
+Use trusted, reviewed paths only. Never copy another project's policy, infer
+a blanket documentation exclusion or let checkout files silence checks.
 Treat lane `impact` as a shared-file candidate needing investigation. It still
 has stale evidence. Inspect changed paths by flow and run affected cases.
 Never promote it to passed just because no direct dependency was registered.

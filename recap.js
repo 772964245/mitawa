@@ -128,7 +128,7 @@ function openRecap(){
     const outside=[...new Set(data.unmapped.filter(k=>k.startsWith(repo+"@")).map(k=>k.slice(k.indexOf("/")+1)))];
     const work=relevant.filter(([,c])=>c.lane!=="todo").map(([key,c])=>{
       const a=c.assessment||{case:key,state:"unverified"};
-      return c.status==="stale"?{...a,state:"stale"}:a;
+      return c.lane==="verify"&&c.status==="pass"?{...a,state:"stale"}:c.status==="stale"?{...a,state:"stale"}:a;
     });
     const pending=relevant.filter(([,c])=>c.lane==="todo");
     const gaps=local?work.filter(x=>x.state!=="pass"&&data.cases[x.case].lane!=="impact"):target.gaps;

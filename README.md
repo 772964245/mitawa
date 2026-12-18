@@ -221,13 +221,23 @@ python3 -B board.py "$PROJECT" plan
 python3 -B board.py "$PROJECT" plan --freeze --label "Before verification"
 ```
 
-- Keep the regular build, unit tests and critical smoke checks. The special set includes mandatory, related, candidate and expanded cases. Inspect unknown files and sample a suggested reuse case. Escalate to the entire affected flow or the full suite if boundaries are unclear. A file match alone is a candidate. Missing history, incomplete comparisons and unclassified changes prevent automatic narrowing. Blocked cases and unapproved work stay visible.
+- Keep the regular build, unit tests and critical smoke checks. Use plan.selected for the daily queue. Inspect unknown files and sample a suggested reuse case. Escalate to the entire affected flow or the full suite if boundaries are unclear. A file match alone is a candidate. Missing history and incomplete comparisons need new evidence. Unclassified files are reported separately for triage. Blocked cases and unapproved work stay visible.
 - A trusted project may declare optional top-level `impact` fields in its existing config. `direct` maps case IDs to repository path globs for mandatory checks. `edges` maps case IDs to lists of related case IDs. `risk` maps repositories to shared or high-risk paths. `routine` lists cases already covered by regular checks. `boundaries` maps cases to reviewed repository path globs describing their isolated implementation. Only use complete boundaries. Register the corresponding repositories in each case's `watch`. Adding new direct dependencies or changing test scope requires review. This version does not infer a complete call graph.
 - Codex may submit a JSON object on stdin with `plan --advice --freeze`, for example `{"snapshot":"<plan snapshot>","items":{"case-id":{"action":"related","reason":"Shared caller also renders this panel"}}}`. Allowed actions are must, related, expand, routine and reuse. Recompute after changes. No service contacts a model in the background. Advice cannot waive a mandatory check. Reuse of a candidate requires a registered unchanged boundary or verified prior code anchors in unchanged files. These are clues, not proof of independence.
 - For a historical replay use `plan --baseline /private/copy --target app=FULL_SHA --freeze` with a trusted copy of the same workspace made before the change, one pinned Git commit per repo, and the original evidence history still present in the destination. Use a disposable copy of a backup directory containing mitawa.sqlite3. Pinned targets exclude checkout changes and remote queries. For a live plan, local refs and configured working trees are used. Remote checks require explicit `--online`.
 - After freezing, run verification separately. Pipe `{"id":"<frozen id>","reference":["case-id"]}` to `python3 -B board.py "$PROJECT" compare`. Review additional selections, omissions against the reference, missed failures and unresolved evidence separately. Only matching target versions and criteria are compared. Dirty snapshots do not receive a commit-only comparison. An empty failure set cannot establish a zero miss rate. Save results before starting another plan. Use periodic independent full comparisons to calibrate.
 
-The **影响待核** lane groups shared-file candidates by flow when previous checks and step observations passed. These remain stale and selected. Direct dependencies, changed criteria, failures and missing evidence still require verification. Use `lane` for triage and `current_status` for evidence validity.
+**Daily selection** includes explicit direct dependencies, exclusive case hits, one hop of declared edges and required evidence checks. Page watches provide context. Shared hits with complete prior checks and observations go to **影响待核** for investigation and stay stale. Inspect `summary.retest` for selected, deferred, manual and ignored entries. Pinned historical replay preserves the conservative selection algorithm.
+
+**Manual scope** In the live 增量验收 panel choose a workflow or the entire project (整个项目), then generate the queue (生成复测清单). Only ready cases are eligible. The latest request replaces the previous manual scope and adds to daily checks. The queue lives in the project's SQLite database. Ask Codex to read the plan and run checks. The button executes no scripts. Older results do not count. A changed target pauses the request. Canceling keeps daily checks and existing evidence.
+
+**Per-project ignores** Add rules to the trusted project definition and save a revision via `board.configure`. Replace the repository and case IDs with your own. No implicit exclusions or automatic loading of files from a checkout.
+
+```json
+{"impact":{"ignore":{"app":["/README.md","/docs/","/.editorconfig","!docs/contracts/**"]},"direct":{"checkout":{"app":["src/pay.py"]}}}}
+```
+
+Patterns use a Git-like subset with blank lines, # comments, / for root, trailing / for directories, *, ?, ** segments and ! exceptions. Last match wins. Only ordinary matches and unmapped alerts are filtered. Explicit direct and risk paths, failures, changed criteria and Git working tree evidence remain visible.
 
 ### Delivery recap
 
