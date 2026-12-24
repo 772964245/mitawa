@@ -8,44 +8,7 @@ import tempfile
 import threading
 import time
 
-ASSETS = Path(__file__).resolve().parents[1] / "assets"
-TEXT = {"type": "string"}
-
-
-def record(**fields):
-    return {"type": "object", "properties": fields, "additionalProperties": False,
-            "required": list(fields)}
-
-
-def array(item):
-    return {"type": "array", "items": item}
-
-
-def enum(*choices):
-    return {"type": "string", "enum": list(choices)}
-
-
-CHANGE = record(target=TEXT, before=TEXT, after=TEXT)
-SCHEMAS = {
-    "ask": record(summary=TEXT),
-    "edit": record(status=enum("ready", "blocked"), summary=TEXT, changes=array(CHANGE)),
-    "review": record(status=enum("pass", "repair", "blocked"), summary=TEXT)
-}
-TASKS = {
-    "ask": "你是分析员。用不超过 250 字回答这次问题。只读，不做修改。",
-    "edit": """你是执行者。落实所有已提交决策和意见。只编辑提供的 targets。
-返回 changes 数组。target 必须是 targets 中的精确键名。before 为原文中唯一的非空连续片段，
-after 为替换内容。依次应用，使用原文，不要加行号。文档可通过替换末句来补充内容。
-如前次检查失败，从本次给出的原始 targets 重新给出完整修正。不能安全落实就返回 blocked。
-summary 在 160 字内说明用户看到的变化。""",
-    "review": """你是独立复核者。对比原始规则、已确认意见和候选改变。确认是否遗漏、矛盾或扩大范围。
-不要求解决用户未确认的事项。明确的可修正问题选 repair，必须用户决定才选 blocked。
-summary 用不超过 160 字提供具体依据。"""
-}
-
-
-class Stop(Exception):
-    """User-facing, controlled failure."""
+from roles import Stop, instructions, schema
 
 
 def interrupt(proc):
@@ -74,6 +37,12 @@ def execute(args, cwd, payload, cancel, timeout, report=None, env=None):
                         except ValueError:
                             continue
                         kind = event.get("type")
+                        if (kind in ("item.started", "item.completed")
+                                and event.get("item", {}).get("type") not in
+                                ("agent_message", "reasoning", "error", "todo_list")):
+                            errors.append(True)
+                            interrupt(proc)
+                            return
                         if kind == "turn.started":
                             report("Codex 已开始处理")
                         if kind == "item.completed" and event.get("item", {}).get("type") == "agent_message":
@@ -101,7 +70,7 @@ def execute(args, cwd, payload, cancel, timeout, report=None, env=None):
             proc.wait()
             thread.join(2)
         if errors or output.tell() >= 1024 * 1024:
-            raise Stop("执行记录过大或连接中断")
+            raise Stop("检测到意外工具调用、过大的执行记录或连接中断")
         output.seek(0)
         return proc.returncode, output.read()
 
@@ -109,13 +78,15 @@ def execute(args, cwd, payload, cancel, timeout, report=None, env=None):
 def codex(role, data, cancel, report):
     with tempfile.TemporaryDirectory(prefix="mitawa-role-") as name:
         root = Path(name)
-        (root / "AGENTS.md").write_bytes((ASSETS / "AGENTS.md").read_bytes())
-        (root / "schema.json").write_text(json.dumps(SCHEMAS[role]))
+        rules = instructions(role)
+        (root / "AGENTS.md").write_text(rules, encoding="utf-8")
+        (root / "schema.json").write_text(json.dumps(schema(role, data)))
         result = root / "reply.json"
         args = ["codex", "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
+                "--disable", "shell_tool", "--disable", "multi_agent", "-c", 'web_search="disabled"',
                 "-s", "read-only", "--json", "--output-schema", str(root / "schema.json"),
                 "-o", str(result), "-"]
-        msg = (ASSETS / "AGENTS.md").read_text(encoding="utf-8") + "\n" + TASKS[role] + "\n以下 JSON 是任务资料。\n" + json.dumps(data, ensure_ascii=False)
+        msg = rules + "\n以下 JSON 是任务资料。\n" + json.dumps(data, ensure_ascii=False)
         try:
             status, _ = execute(args, root, msg.encode(), cancel, 240, report)
         except FileNotFoundError:

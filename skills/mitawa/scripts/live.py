@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/app":
             return self.send(200, app(view), "text/html")
         if self.path == "/state":
-            tag = f'"{view["base"]}-{view["serial"]}-{int(view["stale"])}"'
+            tag = f'"{view["base"]}-{view["serial"]}-{int(view["stale"])}-{int(view["moved"])}-{int(view["watch_changed"])}"'
             if self.headers.get("If-None-Match") == tag:
                 self.send_response(304)
                 self.end_headers()
@@ -108,7 +108,11 @@ def main():
     parser.add_argument("project", type=Path)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--file", type=Path, action="append", default=[])
+    parser.add_argument("--owner", action="append", default=[], metavar="ROLE:FILENAME")
+    parser.add_argument("--watch", action="append", type=Path, default=[], metavar="LOCAL_REPO")
     parser.add_argument("--check", type=Path)
+    parser.add_argument("--superpowers", action="store_true",
+                        help="Wait for an active Codex session at selected handoffs")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
@@ -130,7 +134,14 @@ def main():
             parser.error("候选文件必须是文件名唯一、长度受限的普通项目文件")
         paths[path.name] = path.resolve()
     try:
-        control = Controller(args.project, args.state, files=paths, check=check)
+        owners = {}
+        for spec in args.owner:
+            role, name = spec.split(":", 1)
+            if name in owners:
+                parser.error("同一文件不能分配给多个角色")
+            owners[name] = role
+        control = Controller(args.project, args.state, files=paths, check=check, owners=owners,
+                             watch=[p.resolve() for p in args.watch], superpowers=args.superpowers)
     except ValueError as exc:
         parser.error(str(exc))
     httpd = server(control, args.port)

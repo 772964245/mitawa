@@ -14,6 +14,50 @@
 
 工作台按需求生成。选中一份文档、一张设计画面或一个验收场景，可以复制带上下文的问题交给 Codex，也可以把意见和选择汇成一份交接单。导出的文件包含用户输入，请按项目资料保管。
 
+## 和 Superpowers 一起用
+
+> $mitawa 用现有的 Superpowers 配合推进。需要我拍板时给我看取舍，验收时展示结果和没测到的部分。
+
+主会话按需调用原版技能。新方案先头脑风暴并确认规格，复杂实现再拆计划，缺陷先复现定位，改代码前先跑失败测试。普通文案调整直接处理。主会话启动协作模式后，工作台「团队协作」分别展示主会话回执与检查器实测。卡住时可以停止，原始文件不变。
+
+[协作说明与证据边界](skills/mitawa/references/superpowers.md) · 需要正在跟进的 Codex 主会话。单独启动控制台不会唤醒对话。没有 Superpowers 也可独立运行 Mitawa。
+
+## 为什么给每个 Agent 单独写 AGENTS.md
+
+模型能力越强，越值得把分析方法交给模型。分工仍然需要共同约定，尤其在同一需求经历多次交接和返修时。统一输入、交付物与停止条件，换一个会话仍能追溯谁检查了什么。规则太细也有代价，简单任务变慢，角色可能只会填表，旧模板还会挡住更好的方法。
+
+## 15 个角色如何协作
+
+在本机控制台打开「团队协作」。选择「本次分工」查看每个角色的目标、交给谁、进度与返修轮次。「全部角色」展示本次未派的成员。右上角可以切换最近 12 个任务。
+
+![团队协作与交接过程](team.png)
+
+主控是一次独立的 Codex 调用。它根据当前意见、已选决策和可改资源决定哪些角色需要修改哪些目标。程序检查分工并补齐强制环节。只读问答直接由业务调查员回答。每个角色可自己选择调查和实现方法。
+
+| 角色与独立规则 | 交接内容 | 程序限制 |
+|---|---|---|
+| [主控](skills/mitawa/assets/roles/lead/AGENTS.md) | 每项工作的目标、负责人和可改位置 | 不能授权新资源或跳过门禁 |
+| [业务调查](skills/mitawa/assets/roles/investigate/AGENTS.md) | 现状、引用和疑点 | 引文必须能按位置找到，问答不能写入 |
+| [产品设计](skills/mitawa/assets/roles/product/AGENTS.md) | 业务变化与提议流程 | 只能修改分配到的摘要、变化说明与提议路径 |
+| [技术设计](skills/mitawa/assets/roles/architecture/AGENTS.md) | 接口约定与风险 | 文件修改前必须交付完整约定 |
+| [UI/UX 设计](skills/mitawa/assets/roles/ux/AGENTS.md) | 画面、状态文案、入口 | 只允许指定设计文本 |
+| [验收设计](skills/mitawa/assets/roles/plan/AGENTS.md) | 反例和边界 | 必测编号逐一对应 |
+| [后端开发](skills/mitawa/assets/roles/backend/AGENTS.md) | 服务逻辑与接口候选 | 限后端目标 |
+| [Web 开发](skills/mitawa/assets/roles/web/AGENTS.md) | 桌面端候选 | 限 Web 目标 |
+| [H5 开发](skills/mitawa/assets/roles/h5/AGENTS.md) | 移动网页候选 | 限 H5 目标 |
+| [iOS 开发](skills/mitawa/assets/roles/ios/AGENTS.md) | 原生端候选 | 限 iOS 目标 |
+| [集成](skills/mitawa/assets/roles/integration/AGENTS.md) | 核对跨端契约和组合差异 | 参与方必须齐全，版本必须匹配 |
+| [测试](skills/mitawa/assets/roles/testing/AGENTS.md) | 核对实际报告和未测范围 | 无权生成检查器结果，报告编号必须一致 |
+| [独立复核](skills/mitawa/assets/roles/review/AGENTS.md) | 对照原始需求检查候选 | 版本必须一致，不能直接修改 |
+| [项目知识](skills/mitawa/assets/roles/knowledge/AGENTS.md) | 维护已有项目文档与决定 | 限指定文档字段 |
+| [变更巡检](skills/mitawa/assets/roles/patrol/AGENTS.md) | 标记可能相关的本地提交 | 只能引用显式配置仓库的提交 |
+
+单改按钮可由主控派 UI/UX 设计员。勾选协作时，调查与验收设计先行，再由测试和复核把关。多角色写入或任一开发角色参与时，增加集成检查。当前按依赖串行调度，每个角色使用新的 Codex 进程，实际调用数随分工和返修次数变化。返修重新生成全部相关交付物，最多两轮。
+
+[调度策略](skills/mitawa/scripts/dispatch.py) 决定依赖与权限，[角色校验](skills/mitawa/scripts/roles.py) 拒绝不合规回执，[主控程序](skills/mitawa/scripts/harness.py) 负责组合候选、调用可信检查器和绑定验收版本。文件映射和可选本地 Git 巡检见[接入说明](skills/mitawa/references/live.md)。
+
+这些检查能发现引文不存在、交接不全或版本串用。引文是否支持结论、业务关系是否遗漏，仍要依靠独立判断和真实用例。角色文件无法限制绕开 Mitawa 的直接提交。[GitHub CI](.github/workflows/ci.yml) 在 PR 和 main 推送时运行本地同一套检查。强制合并门禁还需仓库启用必需检查。
+
 ## 双向工作台
 
 在 macOS 或 Linux 的仓库根目录，使用 Python 3.9+ 和已登录的 Codex CLI。启动本身不会调用模型。
@@ -23,7 +67,7 @@ python3 skills/mitawa/scripts/live.py skills/mitawa/assets/example.json --state 
 ```
 
 1. 打开「设计预览」，选择「初审完成」。点击「反馈这个画面」，输入「把查看终审改成查看审批进度」，保存修改意见。在「方案决策」里选择手动发布。
-2. 点击「提交执行」。执行者提交候选，本地程序检查范围与文档规则，再由新会话独立复核。运行记录每秒更新。未配置项目检查器时，业务用例保持待验证。
+2. 点击「提交执行」。主控先选人，协作模式调查现状、设计反例，再由专业角色提交候选，本地程序检查范围与文档规则，最后由新会话独立复核。运行记录每秒更新。未配置项目检查器时，业务用例保持待验证。
 3. 查看「验收候选」中的前后对照，确认或继续修改。也可在任意页面点「请 AI 分析」只读追问。修改、复核和追问均使用本机 Codex 登录并消耗额度。
 
 | 入口 | 作用 |
