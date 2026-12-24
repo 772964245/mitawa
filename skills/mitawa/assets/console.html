@@ -74,7 +74,8 @@ const nav=[['layout-dashboard','项目概览'],['book-open','产品文档'],['pa
 const colors=[['#a48bff','#6751dc','#7652dc36'],['#80b3ff','#3e76e5','#396fde31'],['#5cdaca','#1ba490','#28bc982f'],['#ffc078','#ed8642','#f0974b33']];
 const labels={done:'已完成',active:'进行中',todo:'待开始',blocked:'受阻',pass:'已通过',fail:'未通过',demo:'演示'};
 let page=0,sub=0,proposed=true,timer;
-const key=JSON.stringify(['mitawa',D.project,D.title,D.revision]);
+const connected=!!$('#live');
+const key=JSON.stringify(['mitawa',connected,D.project,D.title,D.revision]);
 let state={answers:{},notes:[]};
 try{state=JSON.parse(localStorage.getItem(key))||state}catch{}
 document.title=D.title+' · Mitawa';
@@ -95,18 +96,19 @@ function draw(){
  $('#side').innerHTML=`<div class="logo"><svg width="29" height="29" viewBox="0 0 32 32"><path d="M1 26V9L8 5L16 16L24 5L31 9V26L23 22V17L16 27L9 17V22Z" fill="#ad9aff"/><path d="M1 9L8 5L16 16L12 22Z" fill="#ece7ff"/><path d="M16 16L24 5L31 9L20 22Z" fill="#8872ff"/></svg>Mitawa${btn(I('x'),"toggleMenu()","narrow x")}</div>
  <div class="project"><small>当前项目</small><b>${e(D.project)}</b></div><div class="navlabel">工作空间</div>
  ${nav.map(([ic,t],i)=>(i===5?'<div class="navlabel">我的工作</div>':'')+btn(I(ic)+t+(i===5&&count?' <span class="badge">'+count+'</span>':i===6&&state.notes.length?' <span class="badge">'+state.notes.length+'</span>':''),'go('+i+')','nav '+(page===i?'sel':''))).join('')}
- <div class="foot">${btn(I('download')+'导出交接单','handover()','nav')}${btn(I('info')+'资料来源','sourceInfo()','nav')}<div class="row"><i class="light"></i><small>离线工作台 · ${e(D.revision)}</small></div></div>`;
+ <div class="foot">${btn(I('download')+'导出交接单','handover()','nav')}${btn(I('info')+'资料来源','sourceInfo()','nav')}<div class="row"><i class="light"></i><small>${connected?'本地服务':'离线工作台'} · ${e(D.revision)}</small></div></div>`;
  $('#bar').innerHTML=`<div class="row crumb">${btn(I('menu'),'toggleMenu()','narrow x')}<button onclick="go(0)" class="muted">${e(D.project)}</button> ${I('chevron-right',14)} ${nav[page][1]}</div><div class="row">${btn(I('search',17)+'<span class="part">搜索　⌘ K</span>','searchBox()','btn muted')}${btn(I('sparkles',16)+'请 AI 分析','ask()','btn primary')}</div>`;
  $('#view').innerHTML=[overview,docs,design,progress,acceptance,decisions,notes][page]();
+ if(connected)paintLive();
 }
 function flow(){const list=proposed?D.proposal:D.current;return `<div class="card"><div class="bt cap"><h2>业务流程</h2><div class="switch">${[false,true].map((v,i)=>btn(i?'设计方案':'现行流程','proposed='+v+';draw()',proposed===v?'sel':'')).join('')}</div></div>
  <div class="map" style="${list.length>4?'justify-content:flex-start':''}">${list.map((a,i)=>`<div class="node" style="${list.length>4?'min-width:100px':''}">${gem(i===list.length-1?3:i)}<strong>${e(a[0])}</strong><small>${e(a[1])}</small></div>`).join('<i class="arrow"></i>')}</div>
  <div class="note">${I(proposed?'lightbulb':'info',17)}<div>${proposed?e(D.change):e(D.sources[0]||'当前流程来自项目资料。')}</div></div></div>`}
 function question(){const i=remaining()[0],c=D.choices[i];return `<div class="card pad question"><div class="bt">${pill(c?'待你决策':'决策记录',c?'amber':'done')}<small>${remaining().length} 项待处理</small></div>
- <h2>${c?e(c[0]):'当前没有待选项'}</h2>${c?`<div class="rec">建议 · ${e(c[1])}</div><p>${e(c[2])}</p>`:'<p>本地意见可在交接单中查看。</p>'}
+ <h2>${c?e(c[0]):'当前没有待选项'}</h2>${c?`<div class="rec">建议 · ${e(c[1])}</div><p>${e(c[2])}</p>`:'<p>意见保存在本机，提交前可修改。</p>'}
  ${btn((c?'审阅方案':'查看记录')+I('arrow-right',16),'go(5,'+(i||0)+')','btn primary')}</div>`}
 function steps(detail=false){const done=D.stages.filter(s=>s[1]==='done').length;
- return `<div class="card pad"><div class="bt"><h2>交付进度</h2>${detail?pill('完成 '+done+' / '+D.stages.length):btn('全部进度'+I('arrow-up-right',14),'go(3)','link')}</div><div class="rail"><i style="width:${done/D.stages.length*100}%"></i></div>${D.stages.map(([title,s,d],i)=>`<div class="step"><span class="dot ${s}">${s==='done'?I('check',15):i+1}</span><div style="width:100%"><div class="bt"><strong>${e(title)}</strong>${s==='active'||s==='blocked'?pill(labels[s],s):'<small>'+labels[s]+'</small>'}</div>${detail||s==='active'?'<small class="stageText">'+e(d)+'</small>':''}</div></div>`).join('')}</div>`}
+ return `<div class="card pad"><div class="bt"><h2>${connected?'项目阶段快照':'交付进度'}</h2>${detail?pill('完成 '+done+' / '+D.stages.length):btn('全部进度'+I('arrow-up-right',14),'go(3)','link')}</div><div class="rail"><i style="width:${done/D.stages.length*100}%"></i></div>${D.stages.map(([title,s,d],i)=>`<div class="step"><span class="dot ${s}">${s==='done'?I('check',15):i+1}</span><div style="width:100%"><div class="bt"><strong>${e(title)}</strong>${s==='active'||s==='blocked'?pill(labels[s],s):'<small>'+labels[s]+'</small>'}</div>${detail||s==='active'?'<small class="stageText">'+e(d)+'</small>':''}</div></div>`).join('')}</div>`}
 function overview(){
  return head(D.title,D.summary,pill(D.label,'part'))+`<div class="layout"><div class="col">${flow()}<div class="bt section"><strong>项目资料</strong>${btn('查看文档'+I('arrow-up-right',14),'go(1)','link')}</div>
  <div class="cards">${[['产品文档',D.docs.length+' 篇文档',1],['设计预览',D.designs.length+' 个画面',2],['验收清单',D.checks.length+' 个场景',4]].map(([label,meta,p],i)=>`<button class="card tile" onclick="go(${p})"><div class="thumb t${i}"><div class="paper">${i===2?('<div class="fake">'+I('circle-check',14)+'<span></span></div>').repeat(3):I(i?'chart-no-axes-combined':'file-text',25)+'<i></i><i></i><i></i>'}</div></div><div><div class="bt"><strong>${label}</strong>${I('arrow-up-right',15)}</div><small>${meta}</small></div></button>`).join('')}</div>
@@ -131,17 +133,18 @@ function evidence(){
 }
 const show=v=>v===false?'否':v===true?'是':String(v);
 function acceptance(){return head('验收中心','只统计有实际证据的项目检查，演示与实测独立。')+`<div class="${D.task?'layout':'col'}"><div class="card pad"><h2>验收清单</h2>${D.checks.map(([id,n,w,s,r])=>`<div class="check"><div class="bt"><h3>${e(id)}　${e(n)}</h3>${pill(s==='todo'?'待验证':labels[s],s)}</div><p>期望 · ${e(w)}</p><p>记录 · ${e(r)}</p>${btn('分析这个场景','ask('+D.checks.findIndex(row=>row[0]===id)+')','link')}</div>`).join('')||empty}</div>${evidence()}</div>`}
-function decisions(){return head('方案决策','选项保存在本机。导出后交给 Codex 复核，不会自动变更项目。',btn('导出交接单','handover()'))+`<div class="col">${D.choices.map(([q,a,d,b],i)=>`<div class="card pad"><div class="bt"><h2>${i+1}. ${e(q)}</h2>${pill(state.answers[i]?'已记录':'待决策',state.answers[i]?'done':'amber')}</div><p class="mt">${e(d)}</p>${[a,b].map((x,k)=>btn(I(state.answers[i]===x?'circle-check':'circle')+e(x)+(k===0?'　<span class="small">建议</span>':''),'choose('+i+','+k+')','option '+(state.answers[i]===x?'sel':''))).join('')}<div class="bt">${btn('补充意见','ask('+i+')','link')}${state.answers[i]?btn('撤销选择','choose('+i+',-1)','link'):''}</div></div>`).join('')||empty}</div>`}
+function decisions(){return head('方案决策',(connected?'选择后点击上方「提交执行」，Codex 会处理已选方案与意见。':'选项保存在本机。导出后交给 Codex 复核，不会自动变更项目。'),btn('导出交接单','handover()'))+`<div class="col">${D.choices.map(([q,a,d,b],i)=>`<div class="card pad"><div class="bt"><h2>${i+1}. ${e(q)}</h2>${pill(state.answers[i]?'已记录':'待决策',state.answers[i]?'done':'amber')}</div><p class="mt">${e(d)}</p>${[a,b].map((x,k)=>btn(I(state.answers[i]===x?'circle-check':'circle')+e(x)+(k===0?'　<span class="small">建议</span>':''),'choose('+i+','+k+')','option '+(state.answers[i]===x?'sel':''))).join('')}<div class="bt">${btn('补充意见','ask('+i+')','link')}${state.answers[i]?btn('撤销选择','choose('+i+',-1)','link'):''}</div></div>`).join('')||empty}</div>`}
 function choose(i,k){if(k<0)delete state.answers[i];else state.answers[i]=D.choices[i][k?3:1];save();draw()}
-function notes(){return head('意见与提问','记录需要 Codex 调查的事项。请将交接单交给 Codex 处理。',btn('导出交接单','handover()'))+`<div class="col">${state.notes.map((r,i)=>`<div class="card pad"><div class="bt"><b>${e(r.context)}</b>${btn('移除','removeNote('+i+')','link')}</div><p class="mt" style="white-space:pre-wrap">${e(r.text)}</p></div>`).join('')||'<div class="card pad"><p>目前没有意见。打开文档或设计，点击「请 AI 分析」即可记录。</p></div>'}</div>`}
+function notes(){return head('意见与提问',(connected?'点击上方「提交执行」落实草稿，或点击「请 AI 分析」只读提问。':'记录需要 Codex 调查的事项。请将交接单交给 Codex 处理。'),btn('导出交接单','handover()'))+`<div class="col">${state.notes.map((r,i)=>`<div class="card pad"><div class="bt"><b>${e(r.context)}</b>${btn('移除','removeNote('+i+')','link')}</div><p class="mt" style="white-space:pre-wrap">${e(r.text)}</p></div>`).join('')||'<div class="card pad"><p>目前没有意见。打开文档或设计，点击「请 AI 分析」即可记录。</p></div>'}</div>`}
 function removeNote(i){state.notes.splice(i,1);save();draw()}
 function modal(title,content){let d=$('#dialog');d.innerHTML=`<div class="bt"><h2>${e(title)}</h2>${btn(I('x'),'closeDlg()','x')}</div>${content}`;d.showModal()}
 function closeDlg(){$('#dialog').close()}
-function sourceInfo(){modal('资料来源',`<p class="mt">${e(D.label)} · ${e(D.revision)}</p>${D.sources.map(s=>'<p class="rule">'+e(s)+'</p>').join('')}<div class="rule small">本地离线快照。重新生成后刷新可查看进展。意见按项目与版本保存在当前浏览器，换设备前请导出。</div>`)}
+function sourceInfo(){modal('资料来源',`<p class="mt">${e(D.label)} · ${e(D.revision)}</p>${D.sources.map(s=>'<p class="rule">'+e(s)+'</p>').join('')}<div class="rule small">${connected?'本机服务每秒同步一次运行状态。':'本地离线快照。重新生成后刷新可查看进展。'}意见按项目与版本保存在当前浏览器，换设备前请导出。</div>`)}
 function ask(index){
  let context=nav[page][1]+' · '+([proposed?'设计方案':'现行流程',D.docs[sub]?.[0],D.designs[sub]?.[0],D.title,D.checks[index]?.[1],D.choices[index]?.[0]][page]||D.title);
- modal('请 AI 分析',`<p class="mt">${e(context)}</p><textarea id="question" placeholder="你想确认什么？例如，用户重复提交会发生什么？"></textarea><p class="small">工作台离线运行。复制问题发给 Codex，或先记录到交接单。</p><div class="bt mt">${btn('加入交接单','recordNote()')}${btn('复制给 Codex','copyQuestion()','btn primary')}</div>`);
+ modal('请 AI 分析',`<p class="mt">${e(context)}</p><textarea id="question" placeholder="你想确认什么？例如，用户重复提交会发生什么？"></textarea><p class="small">${connected?'只读分析立即发送给 Codex。修改意见先存为草稿，再提交执行。':'工作台离线运行。复制问题发给 Codex，或先记录到交接单。'}</p><div class="bt mt">${btn(connected?'保存修改意见':'加入交接单','recordNote()')}${connected?btn('发送给 Codex','sendQuestion()','btn primary'):btn('复制给 Codex','copyQuestion()','btn primary')}</div>`);
  const read=()=>{let t=$('#question').value.trim();if(!t){$('#question').focus();$('#question').placeholder='请先填写你想分析的问题'}return t};
+ window.sendQuestion=()=>{const text=read();if(text)sendLive('ask',[{context,text}])};
  window.recordNote=()=>{const text=read();if(text){state.notes.push({context,text});closeDlg();save();draw()}};
  window.copyQuestion=()=>{const text=read();if(text)copyText('请用 Mitawa 只读分析 '+D.project+' / '+D.title+' · '+D.revision+' / '+context+'。问题是「'+text+'」。请给出结论、依据和未验证项，并更新对应的项目文档，不展示代码。')};
  $('#question').focus()

@@ -3,3 +3,9 @@ __pycache__/
 .DS_Store
 workspace.html
 mitawa-feedback*.json
+.mitawa/
+ledger.json
+accepted.json
+candidate-*.json
+service.lock
+open.html
