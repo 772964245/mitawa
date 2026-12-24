@@ -10,7 +10,8 @@ import time
 import uuid
 
 from render import load, render
-from worker import Stop, codex, execute
+from roles import Stop, instructions, SCHEMAS, validate
+from worker import codex, execute
 
 
 def digest(obj):
@@ -109,6 +110,8 @@ def check_results(data, fingerprint, checks, code):
 def validate_request(req, project):
     if not isinstance(req, dict) or req.get("action") not in ("ask", "edit", "accept", "cancel"):
         raise ValueError("未知操作")
+    if not isinstance(req.get("team", False), bool):
+        raise ValueError("协作模式无效")
     if req["action"] in ("cancel", "accept"):
         return
     answers, notes = req.get("answers", {}), req.get("notes", [])
@@ -139,6 +142,7 @@ class Controller:
         initial = self.inputs()
         project, texts = initial["project"], initial["files"]
         render(project)
+        self.rules = self.role_version()
         self.base = digest(initial)
         if self.store.exists():
             self.state = load(self.store)
@@ -147,6 +151,9 @@ class Controller:
             if self.state["running"]:
                 self.state["running"] = False
                 self.event("interrupted", "上次服务中断，未自动重发")
+            if self.state["pending"] and not self.valid_snapshot():
+                self.state.update(pending=None, eligible=None)
+                self.event("blocked", "旧候选或角色规则已变化，请从已确认版本重新提交")
         else:
             self.state = dict(base=self.base, serial=0, events=[], jobs=[], running=False,
                               project=project, files=texts, pending=None, answers={}, status="idle")
@@ -159,10 +166,14 @@ class Controller:
                     checker=[str(self.check), hashlib.sha256(self.check.read_bytes()).hexdigest()]
                     if self.check else None)
 
+    @staticmethod
+    def role_version():
+        return digest({r: instructions(r) for r in SCHEMAS})
+
     def stale(self):
         try:
-            return self.base != digest(self.inputs())
-        except (OSError, ValueError):
+            return self.base != digest(self.inputs()) or self.rules != self.role_version()
+        except (OSError, ValueError, Stop):
             return True
 
     def event(self, status, message, **info):
@@ -174,15 +185,32 @@ class Controller:
                                      job=st["jobs"][-1]["id"] if st["jobs"] else "", **info))
             atomic(self.store, st)
 
+    def can_accept(self):
+        return self.valid_snapshot() and self.state["pending"]["id"] == self.state.get("eligible")
+
+    def valid_snapshot(self):
+        pending = self.state["pending"]
+        if not pending:
+            return False
+        if pending.get("rules") != self.rules or pending.get("base") != self.base:
+            return False
+        # Older ledgers and partial handoffs have to be reviewed again.
+        if pending.get("seal") != digest({k: v for k, v in pending.items() if k != "seal"}):
+            return False
+        return (pending["review"]["candidate"] == pending["id"]
+                and pending["review"]["status"] == "pass"
+                and (not pending["team"] or set(pending["handoff"]) == {"investigation", "plan"}))
+
     def view(self):
         with self.lock:
             st = self.state
             pending = st["pending"]
-            can_accept = pending and st.get("eligible") == pending["id"]
+            can_accept = self.can_accept()
             return copy.deepcopy(dict(
                 base=self.base, serial=st["serial"], status=st["status"], running=st["running"],
                 stale=self.stale(), events=st["events"][-60:], answers=st["answers"],
-                jobs=[{k: j[k] for k in ("id", "action", "notes", "answers", "repairs")} for j in st["jobs"][-12:]],
+                jobs=[dict({k: j[k] for k in ("id", "action", "notes", "answers", "repairs")},
+                           team=j.get("team", False)) for j in st["jobs"][-12:]],
                 changes=compare(st, pending) if can_accept else None,
                 pending=pending["id"] if can_accept else None, scope=list(self.files), ci=bool(self.check),
                 project=(pending or st)["project"]))
@@ -194,6 +222,8 @@ class Controller:
             if req.get("base") != self.base or req.get("serial") != st["serial"]:
                 raise ValueError("进度已变化，请刷新后核对再提交")
             action = req["action"]
+            if action != "cancel" and st["pending"] and not self.valid_snapshot():
+                raise ValueError("候选内容已变化，请重启后重新提交")
             if action == "cancel" and st["running"]:
                 self.cancel.set()
                 self.event("cancelling", "正在停止当前任务")
@@ -204,14 +234,14 @@ class Controller:
                 raise ValueError("基线已变更，请重新核对")
             if action == "accept":
                 pending = st["pending"]
-                if (not pending or pending["id"] != req.get("candidate")
-                        or pending["id"] != st.get("eligible")):
+                if not self.can_accept() or pending["id"] != req.get("candidate"):
                     raise ValueError("验收版本无效")
                 atomic(self.folder / "accepted.json", pending)
                 st.update(project=pending["project"], files=pending["files"], pending=None, eligible=None)
                 self.event("accepted", "人工已验收本地候选，原始文件未改动", candidate=pending["id"])
                 return
             job = dict(id=uuid.uuid4().hex[:12], action=action, repairs=0,
+                       team=action == "edit" and (bool(self.files) or req.get("team", False)),
                        notes=req.get("notes", []), answers=req.get("answers", {}))
             if action == "edit":
                 st["answers"] = job["answers"]
@@ -231,11 +261,28 @@ class Controller:
 
     def call(self, role, data):
         self.guard()
-        self.event(role, {"ask": "分析员正在核对问题", "edit": "执行者正在生成修改",
-                          "review": "新的 Codex 会话正在独立复核"}[role])
-        reply = self.agent(role, data, self.cancel, lambda text: self.event(role, text))
+        label = {"ask": "分析员正在核对问题", "investigate": "调查员正在查找现有依据",
+                 "plan": "验收设计员正在核对必测场景", "edit": "执行者正在生成修改",
+                 "review": "新的 Codex 会话正在独立复核"}[role]
+        self.event(role, label)
+        task = dict(data, ticket=role + "-" + uuid.uuid4().hex[:16])
+        reply = self.agent(role, copy.deepcopy(task), self.cancel, lambda text: self.event(role, text))
         self.guard()
-        return reply
+        return validate(role, task, reply)
+
+    def prepare(self, job, brief, targets):
+        if not job["team"]:
+            return {}
+        project = brief["project"]
+        refs = {k: v for k, v in targets.items() if not k.startswith("file:")}
+        refs.update({f"current/{i}": " · ".join(row) for i, row in enumerate(project["current"])})
+        refs.update({f"source/{i}": text for i, text in enumerate(project["sources"])})
+        investigation = self.call("investigate", dict(brief, references=refs))
+        self.event("investigate", investigation["summary"],
+                   refs=[item["ref"] for item in investigation["evidence"]])
+        plan = self.call("plan", dict(brief, investigation=investigation))
+        self.event("plan", plan["summary"], cases=[r["id"] for r in plan["cases"]])
+        return dict(investigation=investigation, plan=plan)
 
     def run(self, job):
         try:
@@ -263,6 +310,9 @@ class Controller:
                 st["running"] = False
                 self.event("answered", reply["summary"])
             return
+        targets = editable(project, files)
+        handoff = self.prepare(job, brief, targets)
+        brief.update(handoff)
         issues = []
         for attempt in range(3):
             if attempt:
@@ -270,9 +320,7 @@ class Controller:
                     self.guard()
                     job["repairs"] = attempt
                     self.event("repair", f"返修 {attempt} / 2", issues=issues)
-            response = self.call("edit", dict(brief, targets=editable(project, files), issues=issues))
-            if response["status"] != "ready":
-                raise Stop(response["summary"])
+            response = self.call("edit", dict(brief, targets=targets, issues=issues))
             self.event("checking", "本地 CI 正在核对范围、原文和工作台结构")
             updated, texts = apply(project, files, response["changes"])
             if updated == project and texts == files:
@@ -280,7 +328,8 @@ class Controller:
             for row in updated["checks"]:
                 row[3:5] = ["todo", "当前候选暂无业务测试证据"]
             candidate = dict(project=updated, files=texts, base=self.base,
-                             answers=job["answers"], notes=job["notes"])
+                             answers=job["answers"], notes=job["notes"], task=job["id"],
+                             rules=self.rules, team=job["team"], handoff=handoff, attempt=attempt)
             fingerprint = digest(candidate)
             self.event("checked", "范围、原文与结构检查通过", candidate=fingerprint)
             if self.check:
@@ -302,19 +351,20 @@ class Controller:
                     row[3:5] = ["pass", next(r["actual"] for r in results if r["id"] == row[0])]
             else:
                 self.event("untested", "未接入业务 CI，仅验收文档与设计")
-            review = self.call("review", dict(brief, changes=response["changes"], candidate_files=texts))
+            review = self.call("review", dict(brief, candidate=fingerprint,
+                                               changes=response["changes"], candidate_files=texts))
             if review["status"] == "repair":
                 issues = [review["summary"]]
                 self.event("failed", review["summary"])
                 continue
-            if review["status"] != "pass":
-                raise Stop(review["summary"])
             with self.lock:
                 self.guard()
                 self.event("reviewed", review["summary"])
                 candidate["id"] = fingerprint
+                candidate["review"] = review
                 candidate["evidence"] = [ev for ev in st["events"]
                                          if ev.get("candidate") == fingerprint and ev["job"] == job["id"]]
+                candidate["seal"] = digest(candidate)
                 atomic(self.folder / ("candidate-" + fingerprint + ".json"), candidate)
                 st.update(pending=candidate, eligible=fingerprint, running=False)
                 self.event("ready", response["summary"], candidate=fingerprint)

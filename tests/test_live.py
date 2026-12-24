@@ -19,11 +19,17 @@ from worker import execute
 
 
 def fake(role, data, cancel, report):
+    if role == "investigate":
+        return dict(ticket=data["ticket"], status="ready", summary="调查完毕",
+                    evidence=[dict(ref="designs/0/5", quote="查看终审")])
+    if role == "plan":
+        return dict(ticket=data["ticket"], status="ready", summary="反例就绪", boundary="重复提交",
+                    cases=[dict(id=r[0], scenario=r[1], expected=r[2]) for r in data["project"]["checks"]])
     if role == "review":
-        return {"status": "pass", "summary": "已核对"}
+        return dict(ticket=data["ticket"], candidate=data["candidate"], status="pass", summary="已核对")
     if role == "ask":
-        return {"summary": "分析结果"}
-    return {"status": "ready", "summary": "已完成",
+        return dict(ticket=data["ticket"], summary="分析结果")
+    return {"ticket": data["ticket"], "status": "ready", "summary": "已完成",
             "changes": [{"target": "designs/0/5", "before": "查看终审", "after": "查看审批进度"}]}
 
 
@@ -79,7 +85,7 @@ class LiveTests(unittest.TestCase):
     def test_ci_failure_then_repair(self):
         def corrected(role, data, *args):
             if role == "edit" and not data["issues"]:
-                return dict(status="ready", summary="错误修改", changes=[
+                return dict(ticket=data["ticket"], status="ready", summary="错误修改", changes=[
                     dict(target="docs/0/2", before="重复点击不重复创建任务", after="重复提交")])
             return fake(role, data, *args)
         self.start(corrected, check=self.check)
@@ -91,7 +97,7 @@ class LiveTests(unittest.TestCase):
     def test_retry_limit(self):
         def reject(role, *args):
             if role == "review":
-                return dict(status="repair", summary="需要修正")
+                return dict(ticket=args[0]["ticket"], candidate=args[0]["candidate"], status="repair", summary="需要修正")
             return fake(role, *args)
         self.start(reject)
         v = self.run_job()
@@ -125,7 +131,7 @@ class LiveTests(unittest.TestCase):
     def test_superseded_candidate_not_accepted(self):
         self.start()
         old = self.run_job()["pending"]
-        self.c.agent = lambda *a: dict(status="blocked", summary="不确定")
+        self.c.agent = lambda r, d, *a: dict(ticket=d["ticket"], status="blocked", summary="不确定", changes=[])
         self.assertIsNone(self.run_job()["pending"])
         with self.assertRaises(ValueError):
             self.c.submit(self.request("accept", candidate=old))
@@ -172,7 +178,7 @@ class LiveTests(unittest.TestCase):
             self.start(files={src.name: src})
         def edit_file(role, *args):
             if role == "edit":
-                return dict(status="ready", summary="ok", changes=[
+                return dict(ticket=args[0]["ticket"], status="ready", summary="ok", changes=[
                     dict(target="file:item.txt", before="before", after="after")])
             return fake(role, *args)
         self.start(edit_file, files={src.name: src}, check=self.check)
