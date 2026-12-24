@@ -19,6 +19,22 @@ from worker import execute
 
 
 def fake(role, data, cancel, report):
+    if role == "lead":
+        return dict(ticket=data["ticket"], status="ready", summary="派发设计任务", architecture="no",
+                    assignments=[dict(role="ux", targets=["designs/0/5"], goal="改按钮")])
+    if role == "patrol":
+        return dict(ticket=data["ticket"], status="ready", summary="巡检完毕", affected=[])
+    if role == "architecture":
+        return dict(ticket=data["ticket"], status="ready", summary="技术设计完毕",
+                    contract="维持旧版输入", risks="回退风险")
+    if role == "integration":
+        return dict(ticket=data["ticket"], candidate=data["candidate"], status="pass",
+                    contributors=data["contributors"], summary="已集成")
+    if role == "testing":
+        return dict(ticket=data["ticket"], candidate=data["candidate"], status="pass",
+                    ids=[r["id"] for r in data["results"]], summary="已核对观察结果")
+    if role == "investigate" and data.get("mode") == "ask":
+        return dict(ticket=data["ticket"], summary="分析结果")
     if role == "investigate":
         return dict(ticket=data["ticket"], status="ready", summary="调查完毕",
                     evidence=[dict(ref="designs/0/5", quote="查看终审")])
@@ -27,8 +43,6 @@ def fake(role, data, cancel, report):
                     cases=[dict(id=r[0], scenario=r[1], expected=r[2]) for r in data["project"]["checks"]])
     if role == "review":
         return dict(ticket=data["ticket"], candidate=data["candidate"], status="pass", summary="已核对")
-    if role == "ask":
-        return dict(ticket=data["ticket"], summary="分析结果")
     return {"ticket": data["ticket"], "status": "ready", "summary": "已完成",
             "changes": [{"target": "designs/0/5", "before": "查看终审", "after": "查看审批进度"}]}
 
@@ -84,7 +98,13 @@ class LiveTests(unittest.TestCase):
 
     def test_ci_failure_then_repair(self):
         def corrected(role, data, *args):
-            if role == "edit" and not data["issues"]:
+            if role == "lead":
+                return dict(ticket=data["ticket"], status="ready", summary="修订文档", architecture="no",
+                            assignments=[dict(role="knowledge", targets=["docs/0/2"], goal="更新说明")])
+            if role == "knowledge" and data["issues"]:
+                return dict(ticket=data["ticket"], status="ready", summary="修正说明", changes=[
+                    dict(target="docs/0/2", before="重复点击不重复创建任务", after="重复点击不重复创建任务，保留原记录")])
+            if role == "knowledge" and not data["issues"]:
                 return dict(ticket=data["ticket"], status="ready", summary="错误修改", changes=[
                     dict(target="docs/0/2", before="重复点击不重复创建任务", after="重复提交")])
             return fake(role, data, *args)
@@ -177,7 +197,10 @@ class LiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.start(files={src.name: src})
         def edit_file(role, *args):
-            if role == "edit":
+            if role == "lead":
+                return dict(ticket=args[0]["ticket"], status="ready", summary="修改候选", architecture="no",
+                            assignments=[dict(role="backend", targets=["file:item.txt"], goal="处理文本")])
+            if role == "backend":
                 return dict(ticket=args[0]["ticket"], status="ready", summary="ok", changes=[
                     dict(target="file:item.txt", before="before", after="after")])
             return fake(role, *args)

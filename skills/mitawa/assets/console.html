@@ -98,7 +98,7 @@ function draw(){
  ${nav.map(([ic,t],i)=>(i===5?'<div class="navlabel">我的工作</div>':'')+btn(I(ic)+t+(i===5&&count?' <span class="badge">'+count+'</span>':i===6&&state.notes.length?' <span class="badge">'+state.notes.length+'</span>':''),'go('+i+')','nav '+(page===i?'sel':''))).join('')}
  <div class="foot">${btn(I('download')+'导出交接单','handover()','nav')}${btn(I('info')+'资料来源','sourceInfo()','nav')}<div class="row"><i class="light"></i><small>${connected?'本地服务':'离线工作台'} · ${e(D.revision)}</small></div></div>`;
  $('#bar').innerHTML=`<div class="row crumb">${btn(I('menu'),'toggleMenu()','narrow x')}<button onclick="go(0)" class="muted">${e(D.project)}</button> ${I('chevron-right',14)} ${nav[page][1]}</div><div class="row">${btn(I('search',17)+'<span class="part">搜索　⌘ K</span>','searchBox()','btn muted')}${btn(I('sparkles',16)+'请 AI 分析','ask()','btn primary')}</div>`;
- $('#view').innerHTML=[overview,docs,design,progress,acceptance,decisions,notes][page]();
+ $('#view').innerHTML=connected&&page===7?crewBoard():[overview,docs,design,progress,acceptance,decisions,notes][page]();
  if(connected)paintLive();
 }
 function flow(){const list=proposed?D.proposal:D.current;return `<div class="card"><div class="bt cap"><h2>业务流程</h2><div class="switch">${[false,true].map((v,i)=>btn(i?'设计方案':'现行流程','proposed='+v+';draw()',proposed===v?'sel':'')).join('')}</div></div>

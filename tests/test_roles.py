@@ -48,9 +48,9 @@ class RoleTests(unittest.TestCase):
     def test_team_handoffs(self):
         v = self.drive()
         self.assertEqual(v["status"], "ready")
-        self.assertEqual([r for r, _ in self.calls], ["investigate", "plan", "edit", "review"])
-        self.assertEqual(len({d["ticket"] for _, d in self.calls}), 4)
-        _, plan, edit, review = [d for _, d in self.calls]
+        self.assertEqual([r for r, _ in self.calls], ["lead", "investigate", "plan", "ux", "testing", "review"])
+        self.assertEqual(len({d["ticket"] for _, d in self.calls}), 6)
+        _, _, plan, edit, _, review = [d for _, d in self.calls]
         self.assertEqual(plan["investigation"]["evidence"][0]["quote"], "查看终审")
         self.assertEqual(edit["plan"]["cases"], review["plan"]["cases"])
         self.assertNotIn("summary", review)
@@ -62,12 +62,12 @@ class RoleTests(unittest.TestCase):
         path = self.root / "item"
         path.write_text("test")
         self.drive(team=False, files={"item": path})
-        self.assertEqual(self.calls[0][0], "investigate")
-        self.assertNotIn("file:item", self.calls[0][1]["references"])
+        self.assertEqual(self.calls[1][0], "investigate")
+        self.assertNotIn("file:item", self.calls[1][1]["references"])
         self.calls.clear()
         self.root = self.root / "short"
         self.drive(team=False)
-        self.assertEqual([r for r, _ in self.calls], ["edit", "review"])
+        self.assertEqual([r for r, _ in self.calls], ["lead", "ux", "testing", "review"])
 
     def test_invented_or_missing_evidence(self):
         for evidence in [[], [dict(ref="absent", quote="真实")],
@@ -81,11 +81,11 @@ class RoleTests(unittest.TestCase):
         self.refuse("plan", lambda r: r.update(boundary=" "))
 
     def test_no_agent_can_attest_for_another(self):
-        self.refuse("ask", lambda r: r.update(changes=[]), "ask")
+        self.refuse("investigate", lambda r: r.update(changes=[]), "ask")
         self.refuse("investigate", lambda r: r.update(ticket="other"))
         self.refuse("plan", lambda r: r.update(changes=[]))
-        self.refuse("edit", lambda r: r.update(status="pass"))
-        self.refuse("edit", lambda r: r.update(results=[]))
+        self.refuse("ux", lambda r: r.update(status="pass"))
+        self.refuse("ux", lambda r: r.update(results=[]))
         self.refuse("review", lambda r: r.update(candidate="yesterday"))
         self.refuse("review", lambda r: r.update(changes=[]))
 
@@ -102,12 +102,12 @@ class RoleTests(unittest.TestCase):
 
     def test_review_always_tracks_new_attempt(self):
         def retry(role, data, reply):
-            if role == "review" and len(self.calls) == 4:
+            if role == "review" and len(self.calls) == 6:
                 reply.update(status="repair")
         view = self.drive(retry)
         self.assertEqual(view["status"], "ready")
         self.assertEqual([r for r, _ in self.calls].count("review"), 2)
-        self.assertNotEqual(self.calls[3][1]["candidate"], view["pending"])
+        self.assertNotEqual(self.calls[5][1]["candidate"], view["pending"])
         self.assertEqual(self.calls[-1][1]["candidate"], view["pending"])
         self.assertEqual(view["jobs"][0]["repairs"], 1)
 

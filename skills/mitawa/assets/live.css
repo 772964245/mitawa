@@ -22,3 +22,18 @@
 .changes{max-height:44vh;overflow:auto}.changes p{padding:6px 10px;margin-top:8px;border-radius:6px;font-size:13px}.changes .old{background:#fff1f1;color:#9e3a43}.changes .new{background:#e8f8ef;color:#136b50}
 .teamMode{display:flex;align-items:center;gap:8px;font-weight:600;margin:15px 0 4px}.teamMode input{width:auto;margin:0;accent-color:var(--p)}
 @media(max-width:480px){.session .railSteps b{font-size:10px}.session .railSteps{gap:2px}}
+.teamTools{margin-bottom:18px;flex-wrap:wrap}
+.teamTools select{padding:7px 10px;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;background:white;color:inherit}
+.liveChain{margin:12px 0 6px}.liveChain span{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:550;color:#777d90;background:#edeff5}
+.liveChain .chain-done{color:#147052;background:#e4f6ed}
+.liveChain .chain-running{background:var(--p);color:white}
+.liveChain .chain-blocked,.liveChain .chain-repair,.session .alert{color:#ab4436;background:#fff0eb}
+.directory{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}
+.member{padding:17px}.member p{margin-top:7px;font-size:13px}
+.handoff{display:grid;grid-template-columns:28px 1fr;gap:12px;position:relative;padding-bottom:24px}
+.handoff:not(:last-child):before{content:'';position:absolute;left:13px;top:28px;bottom:0;border-left:1px dashed #cbcede}
+.handoff .seq{background:#eff1f8;width:27px;height:27px;display:grid;place-items:center;border-radius:50%;font-weight:600;color:#787f96}
+.handoff p{font-size:13px;margin:4px 0}.handoff .conclusion{font-size:13px;line-height:1.75;color:#383e55}
+.doneStep .seq{color:#127d62;background:#dff7ed}.runningStep .seq{background:var(--p);color:white}
+.blockedStep .seq{background:#ffe5db;color:#a93e27}.relay{display:flex;align-items:center;gap:8px;font-size:12px;color:#736c97;margin-top:8px;flex-wrap:wrap}
+@media(max-width:600px){.directory{grid-template-columns:1fr}.handoff .bt{gap:4px}.handoff{gap:8px}.teamTools select{max-width:100%}}

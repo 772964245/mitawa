@@ -10,7 +10,8 @@ import time
 import uuid
 
 from render import load, render
-from roles import Stop, instructions, SCHEMAS, validate
+from roles import Stop, instructions, SCHEMAS, validate, ROLES, WRITERS
+import dispatch
 from worker import codex, execute
 
 
@@ -108,11 +109,11 @@ def check_results(data, fingerprint, checks, code):
 
 
 def validate_request(req, project):
-    if not isinstance(req, dict) or req.get("action") not in ("ask", "edit", "accept", "cancel"):
+    if not isinstance(req, dict) or req.get("action") not in ("ask", "edit", "accept", "cancel", "patrol"):
         raise ValueError("未知操作")
     if not isinstance(req.get("team", False), bool):
         raise ValueError("协作模式无效")
-    if req["action"] in ("cancel", "accept"):
+    if req["action"] in ("cancel", "accept", "patrol"):
         return
     answers, notes = req.get("answers", {}), req.get("notes", [])
     if not isinstance(answers, dict) or not isinstance(notes, list) or len(notes) > 40:
@@ -129,9 +130,12 @@ def validate_request(req, project):
 
 
 class Controller:
-    def __init__(self, path, folder, *, files=None, check=None, agent=codex):
+    def __init__(self, path, folder, *, files=None, check=None, agent=codex, owners=None, watch=()):
         self.path, self.folder, self.agent = path.resolve(), folder.resolve(), agent
         self.files = files or {}
+        self.owners = dispatch.file_owners(self.files, owners or {})
+        self.watch = tuple(watch)
+        self.start_heads = dispatch.heads(self.watch)
         self.check = check
         if self.files and not check:
             raise ValueError("修改候选文件必须配置独立 CI")
@@ -150,6 +154,8 @@ class Controller:
                 raise ValueError("项目或检查基线已变化。请先核对，再用新的状态目录启动。")
             if self.state["running"]:
                 self.state["running"] = False
+                if self.state["jobs"]:
+                    dispatch.halt(self.state["jobs"][-1], "上次服务中断")
                 self.event("interrupted", "上次服务中断，未自动重发")
             if self.state["pending"] and not self.valid_snapshot():
                 self.state.update(pending=None, eligible=None)
@@ -160,7 +166,12 @@ class Controller:
             atomic(self.store, self.state)
 
     def inputs(self):
-        return dict(project=load(self.path), path=str(self.path),
+        extra = {}
+        if self.owners:
+            extra["owners"] = self.owners
+        if self.watch:
+            extra["repos"] = [str(p) for p in self.watch]
+        return dict(project=load(self.path), path=str(self.path), **extra,
                     files={k: p.read_text(encoding="utf-8") for k, p in self.files.items()},
                     paths={k: str(p) for k, p in self.files.items()},
                     checker=[str(self.check), hashlib.sha256(self.check.read_bytes()).hexdigest()]
@@ -186,7 +197,14 @@ class Controller:
             atomic(self.store, st)
 
     def can_accept(self):
-        return self.valid_snapshot() and self.state["pending"]["id"] == self.state.get("eligible")
+        return (self.valid_snapshot() and self.state["pending"]["id"] == self.state.get("eligible")
+                and not self.moved(self.state["pending"]))
+
+    def moved(self, obj):
+        try:
+            return obj.get("revisions", []) != dispatch.heads(self.watch)
+        except ValueError:
+            return True
 
     def valid_snapshot(self):
         pending = self.state["pending"]
@@ -199,18 +217,22 @@ class Controller:
             return False
         return (pending["review"]["candidate"] == pending["id"]
                 and pending["review"]["status"] == "pass"
-                and (not pending["team"] or set(pending["handoff"]) == {"investigation", "plan"}))
+                and pending.get("roles", [])[-1:] == ["review"]
+                and (not pending["team"] or {"investigation", "plan"} <= set(pending["handoff"])))
 
     def view(self):
         with self.lock:
             st = self.state
             pending = st["pending"]
             can_accept = self.can_accept()
+            moved = bool(pending and self.moved(pending))
             return copy.deepcopy(dict(
+                roster=ROLES, watch=len(self.watch), moved=moved, owners=self.owners,
+                watch_changed=self.moved(dict(revisions=st.get("scanned", self.start_heads))),
                 base=self.base, serial=st["serial"], status=st["status"], running=st["running"],
                 stale=self.stale(), events=st["events"][-60:], answers=st["answers"],
                 jobs=[dict({k: j[k] for k in ("id", "action", "notes", "answers", "repairs")},
-                           team=j.get("team", False)) for j in st["jobs"][-12:]],
+                           team=j.get("team", False), flow=j.get("flow", [])) for j in st["jobs"][-12:]],
                 changes=compare(st, pending) if can_accept else None,
                 pending=pending["id"] if can_accept else None, scope=list(self.files), ci=bool(self.check),
                 project=(pending or st)["project"]))
@@ -240,49 +262,82 @@ class Controller:
                 st.update(project=pending["project"], files=pending["files"], pending=None, eligible=None)
                 self.event("accepted", "人工已验收本地候选，原始文件未改动", candidate=pending["id"])
                 return
+            if action == "patrol" and not self.watch:
+                raise ValueError("尚未指定巡检仓库")
+            first = {"ask": "investigate", "edit": "lead", "patrol": "patrol"}[action]
             job = dict(id=uuid.uuid4().hex[:12], action=action, repairs=0,
+                       flow=[dispatch.node(first)], revisions=dispatch.heads(self.watch),
                        team=action == "edit" and (bool(self.files) or req.get("team", False)),
                        notes=req.get("notes", []), answers=req.get("answers", {}))
             if action == "edit":
+                if st["pending"] and self.moved(st["pending"]):
+                    st["pending"] = None
                 st["answers"] = job["answers"]
                 st["eligible"] = None
             st["jobs"].append(job)
             self.cancel.clear()
             st["running"] = True
-            self.event("queued", "已接收分析问题" if action == "ask" else "已接收决策与意见")
+            self.event("queued", {"ask": "已接收分析问题", "edit": "已接收决策与意见",
+                                  "patrol": "已接收变更巡检"}[action])
             self.thread = threading.Thread(target=self.run, args=(job,), daemon=True)
             self.thread.start()
 
     def guard(self):
         if self.cancel.is_set():
             raise Stop("已停止")
+        if self.moved(self.state["jobs"][-1]):
+            raise Stop("巡检仓库提交已变化，请重新提交")
         if self.stale():
             raise Stop("基线已变化，旧结果失效")
 
     def call(self, role, data):
         self.guard()
-        label = {"ask": "分析员正在核对问题", "investigate": "调查员正在查找现有依据",
-                 "plan": "验收设计员正在核对必测场景", "edit": "执行者正在生成修改",
-                 "review": "新的 Codex 会话正在独立复核"}[role]
-        self.event(role, label)
+        with self.lock:
+            job = self.state["jobs"][-1]
+            step = dispatch.begin(job, role)
+            self.event(role, ROLES[role][0] + " · " + step["goal"])
         task = dict(data, ticket=role + "-" + uuid.uuid4().hex[:16])
         reply = self.agent(role, copy.deepcopy(task), self.cancel, lambda text: self.event(role, text))
         self.guard()
-        return validate(role, task, reply)
+        result = validate(role, task, reply)
+        with self.lock:
+            if role == "lead":
+                flow = dispatch.schedule(result, data["inventory"], job["team"],
+                                         bool(self.check), bool(self.watch))
+                job["flow"].extend(flow[1:])
+                job["team"] = any(row["role"] == "plan" for row in flow)
+            state = "repair" if result.get("status") == "repair" else "done"
+            step.update(state=state, summary=result["summary"])
+            self.event(role, result["summary"], role=role, needs=step["needs"],
+                       attempt=job["repairs"], state=state,
+                       refs=[item["ref"] for item in result.get("evidence", [])],
+                       cases=[r["id"] for r in result.get("cases", [])])
+        return result
+
+    def patrol(self, job, brief):
+        commits = dispatch.recent(self.watch, job["revisions"])
+        report = self.call("patrol", dict(brief, commits=commits))
+        with self.lock:
+            self.state["scanned"] = job["revisions"]
+            self.event("patrol", report["summary"], affected=report["affected"])
+        return report
 
     def prepare(self, job, brief, targets):
+        route = self.call("lead", dict(brief, inventory=dispatch.inventory(targets, self.owners)))
+        handoff = {"route": route}
+        if self.watch:
+            handoff["patrol"] = self.patrol(job, brief)
         if not job["team"]:
-            return {}
+            return handoff
         project = brief["project"]
         refs = {k: v for k, v in targets.items() if not k.startswith("file:")}
         refs.update({f"current/{i}": " · ".join(row) for i, row in enumerate(project["current"])})
         refs.update({f"source/{i}": text for i, text in enumerate(project["sources"])})
-        investigation = self.call("investigate", dict(brief, references=refs))
-        self.event("investigate", investigation["summary"],
-                   refs=[item["ref"] for item in investigation["evidence"]])
-        plan = self.call("plan", dict(brief, investigation=investigation))
-        self.event("plan", plan["summary"], cases=[r["id"] for r in plan["cases"]])
-        return dict(investigation=investigation, plan=plan)
+        handoff["investigation"] = self.call("investigate", dict(brief, references=refs, **handoff))
+        if any(r["role"] == "architecture" for r in job["flow"]):
+            handoff["architecture"] = self.call("architecture", dict(brief, **handoff))
+        handoff["plan"] = self.call("plan", dict(brief, **handoff))
+        return handoff
 
     def run(self, job):
         try:
@@ -290,10 +345,12 @@ class Controller:
         except Stop as exc:
             with self.lock:
                 self.state["running"] = False
+                dispatch.halt(job, str(exc))
                 self.event("cancelled" if self.cancel.is_set() else "blocked", str(exc))
         except Exception:
             with self.lock:
                 self.state["running"] = False
+                dispatch.halt(job, "执行异常")
                 self.event("blocked", "执行异常，未采用新结果。请检查文件、检查器与运行环境。")
 
     def work(self, job):
@@ -303,8 +360,9 @@ class Controller:
         brief = dict(project={k: v for k, v in project.items() if k not in ("images", "task")},
                      decisions=[dict(question=project["choices"][int(k)][0], answer=v)
                                 for k, v in job["answers"].items()], feedback=job["notes"])
-        if job["action"] == "ask":
-            reply = self.call("ask", brief)
+        if job["action"] != "edit":
+            reply = (self.patrol(job, brief) if job["action"] == "patrol" else
+                     self.call("investigate", dict(brief, mode="ask")))
             with self.lock:
                 self.guard()
                 st["running"] = False
@@ -313,25 +371,48 @@ class Controller:
         targets = editable(project, files)
         handoff = self.prepare(job, brief, targets)
         brief.update(handoff)
+        writers = [n for n in job["flow"] if n["role"] in WRITERS]
+        roles = [n["role"] for n in job["flow"]]
         issues = []
         for attempt in range(3):
             if attempt:
                 with self.lock:
                     self.guard()
                     job["repairs"] = attempt
+                    dispatch.reset_attempt(job)
                     self.event("repair", f"返修 {attempt} / 2", issues=issues)
-            response = self.call("edit", dict(brief, targets=targets, issues=issues))
+            changes, summaries = [], []
+            for writer in writers:
+                allowed = {key: targets[key] for key in writer["targets"]}
+                response = self.call(writer["role"], dict(brief, targets=allowed,
+                                     goal=writer["goal"], issues=issues))
+                changes.extend(response["changes"])
+                summaries.append(response["summary"])
             self.event("checking", "本地 CI 正在核对范围、原文和工作台结构")
-            updated, texts = apply(project, files, response["changes"])
-            if updated == project and texts == files:
-                raise Stop("候选与原文相同，没有可验收变更")
+            updated, texts = apply(project, files, changes)
+            actual = editable(updated, texts)
+            if any(actual[c["target"]] == targets[c["target"]] for c in changes):
+                raise Stop("分派的目标有未产生变更的内容")
             for row in updated["checks"]:
                 row[3:5] = ["todo", "当前候选暂无业务测试证据"]
             candidate = dict(project=updated, files=texts, base=self.base,
                              answers=job["answers"], notes=job["notes"], task=job["id"],
-                             rules=self.rules, team=job["team"], handoff=handoff, attempt=attempt)
+                             rules=self.rules, team=job["team"], handoff=handoff, attempt=attempt,
+                             roles=roles, revisions=job["revisions"])
             fingerprint = digest(candidate)
             self.event("checked", "范围、原文与结构检查通过", candidate=fingerprint)
+            verdicts = {}
+            affected = {k: v for k, v in texts.items() if v != files[k]}
+            assessment = dict(brief, candidate=fingerprint, changes=changes, candidate_files=affected)
+            if "integration" in roles:
+                integrated = self.call("integration", dict(assessment, contributors=[
+                    row["role"] for row in writers]))
+                if integrated["status"] == "repair":
+                    issues = [integrated["summary"]]
+                    self.event("failed", integrated["summary"])
+                    continue
+                verdicts["integration"] = integrated
+            results = []
             if self.check:
                 self.guard()
                 self.event("checking", "正在执行独立项目检查")
@@ -351,14 +432,24 @@ class Controller:
                     row[3:5] = ["pass", next(r["actual"] for r in results if r["id"] == row[0])]
             else:
                 self.event("untested", "未接入业务 CI，仅验收文档与设计")
-            review = self.call("review", dict(brief, candidate=fingerprint,
-                                               changes=response["changes"], candidate_files=texts))
+            if "testing" in roles:
+                tested = self.call("testing", dict(assessment, results=results,
+                                   required_ids=[r["id"] for r in results]))
+                if tested["status"] == "repair":
+                    issues = [tested["summary"]]
+                    self.event("failed", tested["summary"])
+                    continue
+                verdicts["testing"] = tested
+            review = self.call("review", dict(assessment, results=results))
             if review["status"] == "repair":
                 issues = [review["summary"]]
                 self.event("failed", review["summary"])
                 continue
             with self.lock:
                 self.guard()
+                if any(step["state"] != "done" for step in job["flow"]):
+                    raise Stop("仍有角色尚未完成交接")
+                candidate["verdicts"] = verdicts
                 self.event("reviewed", review["summary"])
                 candidate["id"] = fingerprint
                 candidate["review"] = review
@@ -367,6 +458,6 @@ class Controller:
                 candidate["seal"] = digest(candidate)
                 atomic(self.folder / ("candidate-" + fingerprint + ".json"), candidate)
                 st.update(pending=candidate, eligible=fingerprint, running=False)
-                self.event("ready", response["summary"], candidate=fingerprint)
+                self.event("ready", " · ".join(summaries), candidate=fingerprint)
             return
         raise Stop("已达到两轮自动返修上限，请查看失败原因后决定")
