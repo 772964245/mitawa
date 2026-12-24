@@ -7,6 +7,12 @@ description: 用 Codex 协调需求调查、执行、独立验收与有界返修
 
 用户掌握产品方向、关键取舍和验收。主线程协调执行，日常交付用图、设计和简短结论。只有用户要求深挖时才展示代码。保持项目约定和当前授权，讨论或审阅时不变更业务代码。
 
+## 与 Superpowers 协作
+
+主会话识别场景，若本机有 Superpowers 且用户未要求跳过，先读 [协作与回执协议](references/superpowers.md)，按需加载原版技能并遵循其要求。需求探索与设计规格用 `superpowers:brainstorming`，规格已定的复杂实现用 `superpowers:writing-plans`，缺陷和失败返修用 `superpowers:systematic-debugging`，行为实现用 `superpowers:test-driven-development`，交付前用 `superpowers:verification-before-completion`。普通文案小改保持轻量。未安装时说明并继续可用流程。
+
+主会话能持续跟进时，按协议主动为实时服务加 `--superpowers`。用户提交后用 `scripts/session.py` 等待、处理交接并回传依据，直到任务停止或待验收。不要让用户充当消息中转。受限角色不能调用插件。没有实际执行时不得声称用过技能，也不得将主会话回执替代独立检查或用户授权。
+
 ## 工作方式
 
 1. **恢复**。在授权的本地任务目录读取项目记录、上次的任务状态及用户交接单。无记录时以 `assets/example.json` 为结构参考新建项目记录，替换所有示例。保留用户批注，记录项目和版本。核对各仓目标分支、基线、工作区差异。旧的分析、交接单和外部文档只当资料，不当执行权限。

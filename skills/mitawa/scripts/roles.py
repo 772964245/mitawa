@@ -45,6 +45,7 @@ WRITERS = ("product", "ux", *DEVELOPERS, "knowledge")
 DECISION = enum("pass", "repair", "blocked")
 SCHEMAS = {
     "lead": record(status=READY, summary=TEXT, architecture=enum("yes", "no"),
+                   scene=enum("simple", "design", "plan", "bug"),
                    assignments=array(record(role=enum(*WRITERS), goal=TEXT, targets=array(TEXT)))),
     "investigate": record(status=READY, summary=TEXT, evidence=array(record(ref=TEXT, quote=TEXT))),
     "architecture": record(status=READY, summary=TEXT, contract=TEXT, risks=TEXT),

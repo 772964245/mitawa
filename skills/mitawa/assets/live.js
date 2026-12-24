@@ -6,6 +6,21 @@ function statusPill(s){
   const c={running:'busy',done:'done',blocked:'fail',repair:'amber',held:'todo',waiting:'todo'};
   return pill(stepLabels[s]||s,c[s])
 }
+const methodNames={'brainstorming':'头脑风暴与规格','writing-plans':'实施计划',
+  'systematic-debugging':'排查根因','test-driven-development':'测试驱动开发'};
+const evidenceNames={spec:'规格',decision:'决定',plan:'步骤',checks:'验收',reproduction:'复现',cause:'根因',case:'用例',expected:'预期失败'};
+function sessionCard(job){
+  if(!job.sessions?.length)return '';
+  const items=job.sessions.map(s=>{
+    const label={waiting:'等待主会话',returned:'主会话回执',stopped:'已停止'}[s.state];
+    const fields=Object.entries(s.evidence||{}).map(([k,v])=>'<p class="small">'+e(evidenceNames[k])+' · '+e(v)+'</p>').join('');
+    return '<div class="rule"><div class="bt"><b>'+e(methodNames[s.skill])+'</b>'+pill(label,s.state==='returned'?'done':'amber')+'</div>'+
+      (s.candidate?'<small>失败版本 '+e(s.candidate.slice(0,8))+'</small>':'')+fields+'</div>'
+  }).join('');
+  const tests=job.red?'<div class="rule"><b>检查器实测 · '+e(job.red.id)+'</b><p>'+pill('基线失败','amber')+' '+e(job.red.actual)+'</p>'+
+    (job.green?'<p>'+pill('候选通过','done')+' '+e(job.green.candidate.slice(0,8))+' · '+e(job.green.actual)+'</p>':'<p>尚无通过复核的候选</p>')+'</div>':'';
+  return '<div class="card pad sessionProof"><h2>Superpowers 交接</h2>'+items+tests+'</div>'
+}
 function crewBoard(){
   if(!live)return '';
   const jobs=live.jobs.slice().reverse();
@@ -41,7 +56,7 @@ function crewBoard(){
       <div class="rail"><i style="width:${100*done/flow.length}%"></i></div>${panel}</div>
       <div class="col"><div class="card pad"><h2>任务目标</h2><p class="mt">${e(intent)}</p>
       <div class="rule small">${flow.length} 个角色参与 · 返修 ${job.repairs} / 2</div></div>
-      <div class="card pad"><h2>未派角色</h2><p class="mt">${names(Object.keys(live.roster).filter(r=>!byId[r]))||'本次全部参与'}</p></div></div></div>`}`
+      ${sessionCard(job)}<div class="card pad"><h2>未派角色</h2><p class="mt">${names(Object.keys(live.roster).filter(r=>!byId[r]))||'本次全部参与'}</p></div></div></div>`}`
 }
 
 function pickJob(id){watchedJob=id;draw()}
@@ -53,6 +68,7 @@ function confirmPatrol(){
 // The session key only travels to the loopback host in an authorization header.
 const auth = {Authorization:'Bearer '+sessionStorage.getItem('mitawaToken')};
 const phases = {
+  session:'等待主会话',returned:'主会话已回复',red:'已复现预期失败',
   idle:'等待提交', investigate:'调查现状', plan:'设计验收', queued:'已接收', edit:'执行中', ask:'分析中', answered:'已答复',
   checking:'本地检查', checked:'检查通过', untested:'业务未测', review:'独立复核',
   reviewed:'复核完成', failed:'检查未通过', repair:'自动返修', ready:'待你验收',
@@ -77,6 +93,7 @@ function paintLive(){
   const review=events.filter(r=>r.status==='reviewed').at(-1);
   const scope=live.scope.length?'本地文件候选 + 文档设计':'仅文档与设计';
   const notice=stale?'基线已变化，当前证据已过期。请核对后用新的状态目录启动。':
+      stage==='session'?'等待 Codex 主会话处理「'+(methodNames[job?.sessions.at(-1)?.skill]||'交接')+'」。请在启动任务的会话中继续，或停止任务。':
       (last?.text||'在「方案决策」中选择，或在「请 AI 分析」里保存修改意见，然后提交。');
   const results=stale||live.moved?[]:events.filter(r=>r.results||r.status==='repair').at(-1)?.results||[];
   const flow=job?.flow||[];
@@ -99,6 +116,7 @@ function paintLive(){
     ${btn('团队协作'+I('arrow-up-right',15),'openCrew()','link')}
     ${live.events.length?btn((expanded?'收起':'运行记录')+I('list-checks',15),'toggleTrail()','link'):''}</div><div class="tags">${actions}</div></div>
     ${progress}
+    ${live.superpowers?'<div class="tags small">Superpowers · 主会话协作'+(job?.sessions?.length?' · 回执 '+job.sessions.filter(s=>s.state==='returned').length+'/'+job.sessions.length+' · 详见团队协作':' · 按需交接')+'</div>':''}
     ${live.moved?'<p class="alert">巡检仓库有变动，旧候选已失效。请重新提交。</p>':''}
     <p role="status">${e(notice)}</p>
     ${review&&stage==='ready'?'<p class="small">复核意见 · '+e(review.text)+'</p>':''}
@@ -125,6 +143,7 @@ function confirmRun(){
   const items=choices.concat(state.notes.map(n=>n.context+' · '+n.text));
   if(!items.length){go(5);toast('请先选择方案，或保存修改意见');return}
   modal('提交给 Codex',`<p class="mt">以下内容将与项目文字资料一并发送。执行后自动检查、复核，最多返修两轮。</p>
+    ${live.superpowers?'<p class="small">设计、计划、调试和文件测试会按需等待当前 Codex 主会话。回执将随任务发给后续角色。</p>':''}
     <label class="teamMode"><input id="teamMode" type="checkbox" checked ${live.scope.length?'disabled':''}>协作交付</label>
     <p class="small">${live.scope.length?'文件候选必须经过调查和验收设计。':'小改动可取消勾选，保留执行、检查和独立复核。'} 主控按需求选择角色，每个角色单独调用 Codex，返修会增加调用。</p>
     <div class="feedback rule">${items.map(v=>'<p>'+e(v)+'</p>').join('')}</div>

@@ -12,6 +12,7 @@ import uuid
 from render import load, render
 from roles import Stop, instructions, SCHEMAS, validate, ROLES, WRITERS
 import dispatch
+import session
 from worker import codex, execute
 
 
@@ -130,7 +131,9 @@ def validate_request(req, project):
 
 
 class Controller:
-    def __init__(self, path, folder, *, files=None, check=None, agent=codex, owners=None, watch=()):
+    def __init__(self, path, folder, *, files=None, check=None, agent=codex, owners=None, watch=(),
+                 superpowers=False):
+        self.superpowers = superpowers
         self.path, self.folder, self.agent = path.resolve(), folder.resolve(), agent
         self.files = files or {}
         self.owners = dispatch.file_owners(self.files, owners or {})
@@ -155,7 +158,13 @@ class Controller:
             if self.state["running"]:
                 self.state["running"] = False
                 if self.state["jobs"]:
-                    dispatch.halt(self.state["jobs"][-1], "上次服务中断")
+                    job = self.state["jobs"][-1]
+                    job.pop("failed_changes", None)
+                    dispatch.halt(job, "上次服务中断")
+                    for step in job.get("sessions", []):
+                        if step["state"] == "waiting":
+                            step.pop("ticket", None)
+                            step.update(state="stopped")
                 self.event("interrupted", "上次服务中断，未自动重发")
             if self.state["pending"] and not self.valid_snapshot():
                 self.state.update(pending=None, eligible=None)
@@ -167,6 +176,8 @@ class Controller:
 
     def inputs(self):
         extra = {}
+        if self.superpowers:
+            extra["superpowers"] = True
         if self.owners:
             extra["owners"] = self.owners
         if self.watch:
@@ -227,12 +238,15 @@ class Controller:
             can_accept = self.can_accept()
             moved = bool(pending and self.moved(pending))
             return copy.deepcopy(dict(
-                roster=ROLES, watch=len(self.watch), moved=moved, owners=self.owners,
+                roster=ROLES, superpowers=self.superpowers, watch=len(self.watch), moved=moved, owners=self.owners,
                 watch_changed=self.moved(dict(revisions=st.get("scanned", self.start_heads))),
                 base=self.base, serial=st["serial"], status=st["status"], running=st["running"],
                 stale=self.stale(), events=st["events"][-60:], answers=st["answers"],
                 jobs=[dict({k: j[k] for k in ("id", "action", "notes", "answers", "repairs")},
-                           team=j.get("team", False), flow=j.get("flow", [])) for j in st["jobs"][-12:]],
+                           team=j.get("team", False), flow=j.get("flow", []),
+                           sessions=[{k: v for k, v in step.items() if k != "ticket"}
+                                     for step in j.get("sessions", [])],
+                           red=j.get("red"), green=j.get("green")) for j in st["jobs"][-12:]],
                 changes=compare(st, pending) if can_accept else None,
                 pending=pending["id"] if can_accept else None, scope=list(self.files), ci=bool(self.check),
                 project=(pending or st)["project"]))
@@ -266,7 +280,7 @@ class Controller:
                 raise ValueError("尚未指定巡检仓库")
             first = {"ask": "investigate", "edit": "lead", "patrol": "patrol"}[action]
             job = dict(id=uuid.uuid4().hex[:12], action=action, repairs=0,
-                       flow=[dispatch.node(first)], revisions=dispatch.heads(self.watch),
+                       sessions=[], flow=[dispatch.node(first)], revisions=dispatch.heads(self.watch),
                        team=action == "edit" and (bool(self.files) or req.get("team", False)),
                        notes=req.get("notes", []), answers=req.get("answers", {}))
             if action == "edit":
@@ -325,6 +339,10 @@ class Controller:
     def prepare(self, job, brief, targets):
         route = self.call("lead", dict(brief, inventory=dispatch.inventory(targets, self.owners)))
         handoff = {"route": route}
+        if self.superpowers:
+            for skill in session.SCENES[route["scene"]]:
+                self.consult(job, skill)
+            handoff["sessions"] = job["sessions"]
         if self.watch:
             handoff["patrol"] = self.patrol(job, brief)
         if not job["team"]:
@@ -353,6 +371,71 @@ class Controller:
                 dispatch.halt(job, "执行异常")
                 self.event("blocked", "执行异常，未采用新结果。请检查文件、检查器与运行环境。")
 
+    def consult(self, job, skill, *, failed_changes=None, **context):
+        self.guard()
+        step = dict(skill=skill, ticket=uuid.uuid4().hex, state="waiting",
+                    attempt=job["repairs"], **context)
+        path = self.folder / ("reply-" + step["ticket"] + ".json")
+        with self.lock:
+            if failed_changes:
+                # The local session can inspect the failed diff. Keep it out of the
+                # public view, shared role context and final candidate.
+                job["failed_changes"] = failed_changes
+            job["sessions"].append(step)
+            self.event("session", "等待 Codex 主会话 · " + skill)
+        try:
+            next_check = time.monotonic() + 1
+            while not path.exists():
+                if self.cancel.wait(.25):
+                    raise Stop("已停止")
+                if time.monotonic() >= next_check:
+                    self.guard()
+                    next_check = time.monotonic() + 1
+            self.guard()
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 16384:
+                raise Stop("主会话回执文件无效")
+            try:
+                evidence = session.validate(load(path), step["ticket"], skill)
+            except (ValueError, RecursionError):
+                raise Stop("主会话回执无效")
+            with self.lock:
+                self.guard()
+                job.pop("failed_changes", None)
+                step.pop("ticket")
+                step.update(state="returned", evidence=evidence)
+                self.event("returned", "已收到主会话依据 · " + skill)
+            return evidence
+        finally:
+            with self.lock:
+                if step["state"] == "waiting":
+                    job.pop("failed_changes", None)
+                    step.pop("ticket")
+                    step.update(state="stopped")
+
+    def check_project(self, fingerprint, project, files):
+        self.guard()
+        payload = json.dumps(dict(candidate=fingerprint, project=project, files=files),
+                             ensure_ascii=False).encode()
+        with tempfile.TemporaryDirectory(prefix="mitawa-ci-") as cwd:
+            code, out = execute([str(self.check)], cwd, payload, self.cancel, 120,
+                                env={"PATH": os.defpath, "LANG": "en_US.UTF-8"})
+        self.guard()
+        return check_results(out, fingerprint, project["checks"], code)
+
+    def verify_red(self, job, project, files):
+        target = self.consult(job, "test-driven-development")
+        baseline = digest(dict(base=self.base, project=project, files=files, task=job["id"]))
+        self.event("checking", "写入候选前核对预期失败")
+        results = self.check_project(baseline, project, files)
+        failed = [r for r in results if r["status"] == "fail"]
+        if failed != [dict(id=target["case"], status="fail", actual=target["expected"])]:
+            self.event("failed", "基线与预期失败不一致", results=results, candidate=baseline)
+            raise Stop("未复现指定的唯一失败，已停止派发开发任务")
+        with self.lock:
+            job["red"] = dict(failed[0], baseline=baseline)
+            self.event("red", "基线已复现预期失败", results=results, candidate=baseline)
+        return job["red"]
+
     def work(self, job):
         st = self.state
         source = st["pending"] or st
@@ -370,6 +453,9 @@ class Controller:
             return
         targets = editable(project, files)
         handoff = self.prepare(job, brief, targets)
+        if self.superpowers and any(key.startswith("file:") for step in job["flow"]
+                                    for key in step["targets"]):
+            handoff["red"] = self.verify_red(job, project, files)
         brief.update(handoff)
         writers = [n for n in job["flow"] if n["role"] in WRITERS]
         roles = [n["role"] for n in job["flow"]]
@@ -416,17 +502,14 @@ class Controller:
             if self.check:
                 self.guard()
                 self.event("checking", "正在执行独立项目检查")
-                payload = json.dumps(dict(candidate=fingerprint, project=updated, files=texts),
-                                     ensure_ascii=False).encode()
-                with tempfile.TemporaryDirectory(prefix="mitawa-ci-") as cwd:
-                    code, out = execute([str(self.check)], cwd, payload, self.cancel, 120,
-                                        env={"PATH": os.defpath, "LANG": "en_US.UTF-8"})
-                self.guard()
-                results = check_results(out, fingerprint, updated["checks"], code)
+                results = self.check_project(fingerprint, updated, texts)
                 issues = [r for r in results if r["status"] == "fail"]
                 self.event("failed" if issues else "checked", "项目检查未通过" if issues else "项目检查通过",
                            results=results, candidate=fingerprint)
                 if issues:
+                    if self.superpowers and attempt < 2:
+                        self.consult(job, "systematic-debugging", issues=issues,
+                                     candidate=fingerprint, failed_changes=changes)
                     continue
                 for row in updated["checks"]:
                     row[3:5] = ["pass", next(r["actual"] for r in results if r["id"] == row[0])]
@@ -449,6 +532,9 @@ class Controller:
                 self.guard()
                 if any(step["state"] != "done" for step in job["flow"]):
                     raise Stop("仍有角色尚未完成交接")
+                if job.get("red"):
+                    passed = next(r for r in results if r["id"] == job["red"]["id"])
+                    job["green"] = dict(passed, candidate=fingerprint)
                 candidate["verdicts"] = verdicts
                 self.event("reviewed", review["summary"])
                 candidate["id"] = fingerprint

@@ -20,7 +20,7 @@ from worker import execute
 
 def fake(role, data, cancel, report):
     if role == "lead":
-        return dict(ticket=data["ticket"], status="ready", summary="派发设计任务", architecture="no",
+        return dict(ticket=data["ticket"], status="ready", summary="派发设计任务", architecture="no", scene="simple",
                     assignments=[dict(role="ux", targets=["designs/0/5"], goal="改按钮")])
     if role == "patrol":
         return dict(ticket=data["ticket"], status="ready", summary="巡检完毕", affected=[])
@@ -99,7 +99,7 @@ class LiveTests(unittest.TestCase):
     def test_ci_failure_then_repair(self):
         def corrected(role, data, *args):
             if role == "lead":
-                return dict(ticket=data["ticket"], status="ready", summary="修订文档", architecture="no",
+                return dict(ticket=data["ticket"], status="ready", summary="修订文档", architecture="no", scene="simple",
                             assignments=[dict(role="knowledge", targets=["docs/0/2"], goal="更新说明")])
             if role == "knowledge" and data["issues"]:
                 return dict(ticket=data["ticket"], status="ready", summary="修正说明", changes=[
@@ -198,7 +198,7 @@ class LiveTests(unittest.TestCase):
             self.start(files={src.name: src})
         def edit_file(role, *args):
             if role == "lead":
-                return dict(ticket=args[0]["ticket"], status="ready", summary="修改候选", architecture="no",
+                return dict(ticket=args[0]["ticket"], status="ready", summary="修改候选", architecture="no", scene="simple",
                             assignments=[dict(role="backend", targets=["file:item.txt"], goal="处理文本")])
             if role == "backend":
                 return dict(ticket=args[0]["ticket"], status="ready", summary="ok", changes=[

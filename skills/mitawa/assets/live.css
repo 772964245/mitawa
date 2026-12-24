@@ -37,3 +37,4 @@
 .doneStep .seq{color:#127d62;background:#dff7ed}.runningStep .seq{background:var(--p);color:white}
 .blockedStep .seq{background:#ffe5db;color:#a93e27}.relay{display:flex;align-items:center;gap:8px;font-size:12px;color:#736c97;margin-top:8px;flex-wrap:wrap}
 @media(max-width:600px){.directory{grid-template-columns:1fr}.handoff .bt{gap:4px}.handoff{gap:8px}.teamTools select{max-width:100%}}
+.sessionProof{overflow-wrap:anywhere;min-width:0}.sessionProof .bt{flex-wrap:wrap;gap:6px}.sessionProof p{margin-top:7px}
