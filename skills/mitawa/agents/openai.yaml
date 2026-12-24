@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mitawa"
+  short_description: "协调 Codex 分工与返修，用图形工作台掌握产品设计、进度和验收"
+  default_prompt: "用 $mitawa 梳理当前项目，生成产品工作台，标出需要我决策和验收的事项。"
