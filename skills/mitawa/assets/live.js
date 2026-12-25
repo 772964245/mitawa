@@ -91,7 +91,7 @@ function paintLive(){
   const wait=live.pending&&!running&&!stale;
   const events=live.events.filter(r=>r.job===job?.id);
   const review=events.filter(r=>r.status==='reviewed').at(-1);
-  const scope=live.scope.length?'本地文件候选 + 文档设计':'仅文档与设计';
+  const scope=live.scope.length?'本地文件候选 + 文档与设计文案':'仅文档与设计文案';
   const notice=stale?'基线已变化，当前证据已过期。请核对后用新的状态目录启动。':
       stage==='session'?'等待 Codex 主会话处理「'+(methodNames[job?.sessions.at(-1)?.skill]||'交接')+'」。请在启动任务的会话中继续，或停止任务。':
       (last?.text||'在「方案决策」中选择，或在「请 AI 分析」里保存修改意见，然后提交。');
@@ -135,7 +135,7 @@ function comparison(){
 let selected;
 function confirmAcceptance(){
   selected=live.pending;
-  modal('验收此候选版本',`<p class="mt">版本 ${e(live.pending.slice(0,8))} · ${live.ci?'仅以本次检查范围为准。':'本次仅验收文档和设计，未运行项目业务检查。'}</p><p>记录本地验收结果，保留原始文件。不会提交、合并或发布。</p>${comparison()}<div class="bt mt">${btn('返回','closeDlg()')}${btn('确认验收',"sendLive('accept')",'btn primary')}</div>`);
+  modal('验收此候选版本',`<p class="mt">版本 ${e(live.pending.slice(0,8))} · ${live.ci?'仅以本次检查范围为准。':'本次仅验收文档与设计文案，未运行项目业务检查。'}</p><p>记录本地验收结果，保留原始文件。不会提交、合并或发布。</p>${comparison()}<div class="bt mt">${btn('返回','closeDlg()')}${btn('确认验收',"sendLive('accept')",'btn primary')}</div>`);
 }
 function confirmRun(){
   selected=live.serial;

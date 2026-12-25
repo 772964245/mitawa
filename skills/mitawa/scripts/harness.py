@@ -514,7 +514,7 @@ class Controller:
                 for row in updated["checks"]:
                     row[3:5] = ["pass", next(r["actual"] for r in results if r["id"] == row[0])]
             else:
-                self.event("untested", "未接入业务 CI，仅验收文档与设计")
+                self.event("untested", "未接入业务 CI，仅验收文档与设计文案")
             if "testing" in roles:
                 tested = self.call("testing", dict(assessment, results=results,
                                    required_ids=[r["id"] for r in results]))
