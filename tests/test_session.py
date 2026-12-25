@@ -185,3 +185,10 @@ json.dump(dict(candidate=d["candidate"], results=[
         self.respond(self.waiting("test-driven-development"), case="R02", expected="kept")
         self.finish("blocked")
         self.assertNotIn("backend", dict(self.calls))
+
+    def test_prototype_request_cannot_be_accepted_as_text(self):
+        self.start("prototype", connected=False)
+        view = self.finish("blocked")
+        self.assertIn("原型", view["events"][-1]["text"])
+        self.assertIsNone(view["pending"])
+        self.assertNotIn("ux", dict(self.calls))

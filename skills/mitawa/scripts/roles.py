@@ -45,7 +45,7 @@ WRITERS = ("product", "ux", *DEVELOPERS, "knowledge")
 DECISION = enum("pass", "repair", "blocked")
 SCHEMAS = {
     "lead": record(status=READY, summary=TEXT, architecture=enum("yes", "no"),
-                   scene=enum("simple", "design", "plan", "bug"),
+                   scene=enum("simple", "design", "plan", "bug", "prototype"),
                    assignments=array(record(role=enum(*WRITERS), goal=TEXT, targets=array(TEXT)))),
     "investigate": record(status=READY, summary=TEXT, evidence=array(record(ref=TEXT, quote=TEXT))),
     "architecture": record(status=READY, summary=TEXT, contract=TEXT, risks=TEXT),
@@ -95,6 +95,8 @@ def matches(spec, value):
 def validate(role, task, reply):
     if not matches(schema(role, task), reply) or not reply["summary"].strip():
         raise Stop("角色越权、返回不完整或任务版本不符")
+    if role == "lead" and reply.get("scene") == "prototype":
+        raise Stop("原型需要由主会话对照真实页面制作并实测。当前角色只可交付设计文案，不能代替原型验收。")
     if reply.get("status") == "blocked":
         raise Stop(reply["summary"])
     if role == "architecture" and (not reply["contract"].strip() or not reply["risks"].strip()):

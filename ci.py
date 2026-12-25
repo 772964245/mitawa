@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 sys.dont_write_bytecode = True
 suite = unittest.defaultTestLoader.discover("tests")
-required = {"test_live", "test_mitawa", "test_roles", "test_dispatch", "test_session"}
+required = {"test_live", "test_mitawa", "test_roles", "test_dispatch", "test_session", "test_prototype"}
 modules = {case.id().split(".")[0] for group in suite for cases in group for case in cases}
 if required - modules:
     raise SystemExit("Required suites missing: " + ", ".join(sorted(required - modules)))
